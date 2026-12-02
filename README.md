@@ -1,68 +1,69 @@
 # KAOS-RT
 
+**English** · [Русский](README.ru.md)
+
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 ![Language: ISO C17](https://img.shields.io/badge/language-ISO%20C17-informational.svg)
-![Status: Technical preview](https://img.shields.io/badge/status-technical%20preview-orange.svg)
 
-KAOS-RT — компактное кооперативное ядро для одноядерных 32-разрядных
-микроконтроллеров. Оно помогает строить прикладное ПО как набор конечных
-автоматов: автомат получает накопленную маску событий, выполняет короткий шаг
-и возвращает новое состояние. Память под автоматы и таймеры выделяется
-статически, а порядок их обслуживания фиксирован.
+KAOS-RT is a lightweight cooperative kernel for single-core 32-bit
+microcontrollers. It lets you build firmware as a set of finite state machines.
+Each state machine receives a mask of pending events, performs a short step,
+and returns its next state. State machines and timers use static memory and
+are serviced in a fixed order.
 
-Ядро подходит для устройств с датчиками, интерфейсами, реле, приводами и
-коммуникационными протоколами. Прикладная логика строится из коротких шагов,
-которые вызываются по событию.
+The kernel is suitable for devices that work with sensors, interfaces, relays,
+actuators, and communication protocols. Events trigger short steps in the
+application logic.
 
-## Когда выбрать KAOS-RT
+## When to Choose KAOS-RT
 
-KAOS-RT не заменяет вытесняющую RTOS. Он предназначен для одноядерных
-событийных систем, где работу можно представить короткими шагами конечных
-автоматов и где важны прозрачный порядок исполнения, статическая память и
-простота анализа.
+KAOS-RT is designed for single-core, event-driven systems that use cooperative
+scheduling. It fits applications that can express their work as short state
+machine steps and need a clear execution order, static memory allocation, and
+behavior that is easy to analyze.
 
-## Основные свойства
+## Key Features
 
-- Статическая память — количество автоматов и таймеров задаётся при сборке; динамическая память не используется.
-- События — до 32 объединяемых событий на автомат; `append_event()` безопасна для вызова из IRQ.
-- Таймеры — одноразовые и периодические, с постановкой маски событий по истечении срока.
-- Диспетчер — автоматы обслуживаются в фиксированном порядке по ID.
-- Порты — [STM32F407](port/stm32f407/README.md), CH32V20x, CH32V30x и POSIX.
+- **Static memory.** The number of state machine and timer slots is set at build time.
+- **Events.** Each state machine supports up to 32 event types. Repeated posts of the same pending event coalesce. `append_event()` can be called from an interrupt handler.
+- **Timers.** One-shot and periodic timers post an event mask when they expire.
+- **Dispatcher.** State machines are serviced in ascending ID order.
+- **Ports.** [STM32F407](port/stm32f407/README.md), CH32V20x, CH32V30x, and POSIX.
 
-## Как начать
+## Getting Started
 
-1. Возьмите `fsm.c`, `fsm.h`, `fsm_config.h` и порт нужной платформы.
-2. В конфигурации платы задайте частоту аппаратного источника времени, если её требует выбранный порт.
-3. Объявите в приложении `fsm_id_t` и `fsm_event_t` в `fsm_instance.h`.
-4. Инициализируйте платформу и вызовите `start_fsm()`.
-5. Зарегистрируйте функции автоматов через `set_fsm()`.
-6. Вызовите `main_fsm()` из `main()`.
+1. Add `fsm.c`, `fsm.h`, `fsm_config.h`, and the port for your platform to your project.
+2. Set the hardware time source frequency in your board configuration if the selected port requires it.
+3. Define your application's `fsm_id_t` and `fsm_event_t` in `fsm_instance.h`.
+4. Initialize the platform and call `start_fsm()`.
+5. Register your state machine callbacks with `set_fsm()`.
+6. Call `main_fsm()` from `main()`.
 
-Примеры проектов находятся в
-[`example/stm32f407-black-board/`](example/stm32f407-black-board/) и
+Example projects are available in
+[`example/stm32f407-black-board/`](example/stm32f407-black-board/) and
 [`example/posix/`](example/posix/).
 
-## Структура
+## Repository Layout
 
-| Каталог или файл | Назначение |
+| File or directory | Purpose |
 |---|---|
-| `fsm.c`, `fsm.h` | Ядро и публичный API. |
-| `fsm_config.h` | Параметры сборки ядра. |
-| `port/` | Реализации платформенной части. |
-| `example/` | Минимальный запускаемый проект. |
-| `docs/` | Контракт, перенос на новую платформу и правила вклада. |
+| `fsm.c`, `fsm.h` | Kernel and public API. |
+| `fsm_config.h` | Kernel build configuration. |
+| `port/` | Platform port implementations. |
+| `example/` | Minimal runnable projects. |
+| `docs/` | Kernel contract and porting guide. |
 
-## Документация
+## Documentation
 
-- [Контракт KAOS-RT](docs/KAOS-RT-CONTRACT.md)
-- [Перенос на новую платформу](docs/PORTING.md)
-- [Правила вклада](CONTRIBUTING.md)
+- [KAOS-RT contract](docs/KAOS-RT-CONTRACT.md)
+- [Porting guide](docs/PORTING.md)
+- [Contributing guide](CONTRIBUTING.md)
 
-## Статус
+## Status
 
-Техническая предварительная версия. Интегратор отвечает за проверку KAOS-RT в
-целевом изделии и за соответствие требованиям своего проекта.
+KAOS-RT is a technical preview. Integrators are responsible for validating
+KAOS-RT in the target product and meeting their project's requirements.
 
-## Лицензия
+## License
 
-KAOS-RT распространяется по [Apache License 2.0](LICENSE).
+KAOS-RT is distributed under the [Apache License 2.0](LICENSE).

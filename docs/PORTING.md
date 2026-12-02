@@ -1,82 +1,85 @@
-# Перенос KAOS-RT на новую платформу
+# Porting KAOS-RT to a New Platform
 
-Порт соединяет ядро с архитектурой микроконтроллера. Он не содержит прикладной
-логики и не меняет публичный API KAOS-RT.
+**English** · [Русский](PORTING.ru.md)
 
-## Состав порта
+A port connects the kernel to the microcontroller architecture. The
+application supplies its own logic and uses the same public KAOS-RT API across
+ports.
 
-Порт размещается в `port/<семейство_МК>/`. Минимальный вариант содержит
-`fsm_port.h`. Если для реализации требуется код с внешним связыванием, рядом
-размещается `fsm_port.c`.
+## Port Files and Interface
 
-Заголовок порта определяет:
+Place the port in `port/<mcu_family>/`. A minimal port provides `fsm_port.h`.
+Add `fsm_port.c` in the same directory if the implementation needs code with
+external linkage.
 
-- `fsm_irq_state_t` и `fsm_profile_tick_t`;
-- `fsm_port_time_init()` и `fsm_port_time_now()`;
-- `fsm_port_irq_save()` и `fsm_port_irq_restore()`;
-- `fsm_port_profile_init()` и `fsm_port_profile_now()`;
-- `FSM_PORT_WEAK`;
-- `FSM_PORT_EVENT_POLL_REQUIRES_IRQ_LOCK`.
+The port header defines:
 
-Типы `fsm_time_t` и `fsm_duration_t` принадлежат ядру и объявляются до
-подключения `fsm_port.h`. Порт возвращает `fsm_time_t`; прикладной код задаёт
-интервалы типом `fsm_duration_t`.
+- `fsm_irq_state_t` and `fsm_profile_tick_t`
+- `fsm_port_time_init()` and `fsm_port_time_now()`
+- `fsm_port_irq_save()` and `fsm_port_irq_restore()`
+- `fsm_port_profile_init()` and `fsm_port_profile_now()`
+- `FSM_PORT_WEAK`
+- `FSM_PORT_EVENT_POLL_REQUIRES_IRQ_LOCK`
 
-## Время
+The kernel declares `fsm_time_t` and `fsm_duration_t` before including
+`fsm_port.h`. The port returns `fsm_time_t`, and application code specifies
+intervals using `fsm_duration_t`.
 
-`fsm_port_time_now()` возвращает младшие 32 бита монотонного счётчика логических
-тиков. Частота задаётся `FSM_TICK_FREQ_HZ`. Выбранный источник времени должен
-работать непрерывно после `fsm_port_time_init()`.
+## Time
 
-Частота самого аппаратного источника времени задаётся конфигурацией платы или
-её сборки, а не портом: она зависит от МК и дерева тактирования. Порт не должен
-выбирать для неё значение по умолчанию.
+`fsm_port_time_now()` returns the low 32 bits of a monotonic logical tick
+counter. `FSM_TICK_FREQ_HZ` sets the tick rate. The selected time source must
+run continuously after `fsm_port_time_init()`.
 
-Для аппаратного таймера порт проверяет его частоту, разрядность предделителя и
-режим свободного счёта на этапе компиляции. Порт не использует callback таймера
-для обслуживания KAOS-RT.
+The hardware time source frequency depends on the microcontroller and clock
+tree. Set it in the board configuration or build settings. The port must leave
+it without a default.
 
-Если порт расширяет счётчик через IRQ переполнения, он отдельно определяет
-контексты вызова uptime, порядок чтения младшего слова и флага переполнения,
-максимальную задержку IRQ и поведение при повторном `start_fsm()`. Запрет IRQ
-не должен длиться целый оборот аппаратного счётчика. Физическая шкала uptime
-не зависит от `FSM_TICK_FREQ_HZ`; если логическое время и uptime используют
-один источник, порт выполняет преобразование без нарушения монотонности и
-арифметики переполнения `fsm_time_t`.
+For a hardware timer, the port checks its frequency, prescaler width, and
+free-running mode at compile time. Timer servicing in KAOS-RT runs in the
+dispatcher and does not use a hardware timer callback.
 
-## Критическая секция
+If the port extends a counter in an overflow interrupt, document the allowed
+uptime calling contexts, the order of reads of the low word and overflow flag,
+the maximum interrupt latency, and what happens when `start_fsm()` is called
+again. The interval for which interrupts are masked must be shorter
+than one full hardware counter period. The physical uptime scale is independent of `FSM_TICK_FREQ_HZ`. If
+logical time and uptime share a source, the conversion must preserve
+monotonicity and `fsm_time_t` wraparound arithmetic.
 
-`fsm_port_irq_save()` сохраняет состояние разрешения IRQ и создаёт критическую
-секцию. `fsm_port_irq_restore()` восстанавливает именно сохранённое состояние.
-Вложенный вызов сохраняет корректность внешней критической секции.
+## Critical Section
 
-Порт должен обеспечивать атомарность постановки события из IRQ относительно
-захвата диспетчером ожидающей маски. Если быстрый опрос маски без блокировки
-небезопасен на выбранной платформе, задаётся
-`FSM_PORT_EVENT_POLL_REQUIRES_IRQ_LOCK` равным `1`.
+`fsm_port_irq_save()` saves the interrupt enable state and enters a critical
+section. `fsm_port_irq_restore()` restores the exact saved state. Nested calls
+must preserve the outer critical section.
 
-## Профилирование
+The port must ensure that posting an event from an interrupt is atomic with
+respect to the dispatcher's capture of the pending event mask. If polling the
+mask without a lock is unsafe on the platform, set
+`FSM_PORT_EVENT_POLL_REQUIRES_IRQ_LOCK` to `1`.
 
-Функции профилирования возвращают монотонные тики подходящего аппаратного или
-системного счётчика. Они требуются для сборки с `FSM_PROFILE_ENABLE == 1`.
-В релизной сборке с `FSM_PROFILE_ENABLE == 0` данные функции не влияют на
-поведение приложения.
+## Profiling
 
-## Слабая функция
+The profiling functions return monotonic ticks from a suitable hardware or
+system counter. They are required when `FSM_PROFILE_ENABLE == 1`. In a release
+build with `FSM_PROFILE_ENABLE == 0`, they have no effect on application
+behavior.
 
-`FSM_PORT_WEAK` объявляет поддерживаемый компилятором атрибут слабого символа.
-Он используется для пустой реализации `fsm_loop_service()`, которую приложение
-может заменить собственной функцией.
+## Weak Function
 
-## Проверка нового порта
+`FSM_PORT_WEAK` expands to the compiler's weak symbol attribute. It marks the
+default empty implementation of `fsm_loop_service()` so application code can
+override it.
 
-Перед применением в изделии проверьте:
+## Verifying a New Port
 
-1. запуск и монотонность источника времени;
-2. сохранение состояния IRQ при вложенных критических секциях;
-3. постановку события из реального IRQ;
-4. создание и истечение одноразового и периодического таймера;
-5. соответствие частоты таймера настройкам тактирования платы.
+Before using a port in a product, verify:
 
-Имя каталога порта указывает на реально поддерживаемое семейство. Например,
-`stm32f407` обозначает порт для STM32F407, а не для всех STM32.
+1. Time source startup and monotonicity.
+2. Preservation of interrupt state across nested critical sections.
+3. Event posting from a real interrupt handler.
+4. Creation and expiry of both one-shot and periodic timers.
+5. Agreement between the timer frequency and the board's clock configuration.
+
+Name the port directory after the supported microcontroller or family.
+For example, `stm32f407` identifies a port specifically for STM32F407.
