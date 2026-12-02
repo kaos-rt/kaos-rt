@@ -69,6 +69,8 @@ static void *reporter(void *argument)
             atomic_load_explicit(&one_shot_completed, memory_order_relaxed));
         (void)fflush(stdout);
     }
+
+    return NULL;
 }
 
 int main(void)
