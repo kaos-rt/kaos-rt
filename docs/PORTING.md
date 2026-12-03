@@ -59,8 +59,8 @@ mask without a lock is unsafe on the platform, set
 `FSM_PORT_EVENT_POLL_REQUIRES_IRQ_LOCK` to `1`.
 
 The CH32V20x and CH32V30x ports select `FSM_PORT_ATOMIC_EVENTS=1` when
-the target has RISC-V word AMOs. A port may select this option only when
-its C atomics emit native operations without software retries or library
+the target has the full RISC-V A extension. A port may select this option only
+when its C atomics emit native operations without software retries or library
 calls on aligned words in normal RAM. Use `FSM_PORT_ATOMIC_EVENTS=0` to
 select the IRQ-masked implementation. Posting and capturing use
 release/acquire ordering. Profiling still masks IRQs when updating the
