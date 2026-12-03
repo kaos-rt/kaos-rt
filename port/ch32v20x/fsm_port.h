@@ -2,7 +2,7 @@
  * KAOS-RT: порт для CH32V20x.
  *
  * Источник логических тиков: 64-битный SysTick QingKe V4.
- * Критическая секция: RISC-V mstatus.
+ * Критическая секция: QingKe gintenr (CSR 0x800).
  * Платформенные зависимости: ch32v20x.h и GCC-совместимый inline assembly.
  */
 
@@ -115,19 +115,18 @@ static inline fsm_irq_state_t fsm_port_irq_save(void)
     fsm_irq_state_t state;
 
     __asm volatile (
-        "csrr %0, mstatus \n"
-        "csrc 0x800, %1 \n"
-        : "=&r" (state)
+        "csrrc %0, 0x800, %1"
+        : "=r" (state)
         : "r" (FSM_PORT_IRQ_ENABLE_MASK)
         : "memory");
 
-    return state;
+    return state & FSM_PORT_IRQ_ENABLE_MASK;
 }
 
 static inline void fsm_port_irq_restore(fsm_irq_state_t state)
 {
     __asm volatile (
-        "csrw mstatus, %0"
+        "csrw 0x800, %0"
         :
         : "r" (state)
         : "memory");
