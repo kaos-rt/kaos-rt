@@ -44,6 +44,21 @@ typedef uint32_t fsm_profile_tick_t;
 /* Cortex-M IRQ is the only concurrent writer; a relaxed empty poll is safe here. */
 #define FSM_PORT_EVENT_POLL_REQUIRES_IRQ_LOCK  0
 
+#if defined(FSM_PORT_BITBAND_EVENTS) && (FSM_PORT_BITBAND_EVENTS != 0) && (FSM_PROFILE_ENABLE == 0)
+/* Absolute symbol supplied by the linker script that places .bss.kaos_events in SRAM1/SRAM2. */
+extern const char __kaos_bitband_alias_base[];
+
+static inline void fsm_port_set_event_bit(volatile uint32_t *pending, uint32_t event)
+{
+    const uintptr_t offset = (uintptr_t)pending - UINT32_C(0x20000000);
+    const uintptr_t alias = (uintptr_t)__kaos_bitband_alias_base + (offset << 5U) + (event << 2U);
+
+    /* Keep earlier application writes before publishing the event. */
+    __asm volatile ("" ::: "memory");
+    *(volatile uint32_t *)alias = UINT32_C(1);
+}
+#endif
+
 /* TIM2 uses a 16-bit prescaler and remains a free-running 32-bit counter. */
 _Static_assert(
     (FSM_TIMER_CLOCK_HZ % FSM_PORT_TIME_SOURCE_HZ) == UINT32_C(0),

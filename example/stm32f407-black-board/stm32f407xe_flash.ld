@@ -188,6 +188,9 @@ SECTIONS
 
   .bss (NOLOAD) : ALIGN(4)
   {
+    __kaos_events_start = .;
+    *(.bss.kaos_events)
+    __kaos_events_end = .;
     *(.bss)
     *(.bss*)
     *(COMMON)
@@ -198,6 +201,11 @@ SECTIONS
   } >RAM
   PROVIDE( __bss_size = __bss_end - __bss_start );
   PROVIDE( __non_tls_bss_start = ADDR(.bss) );
+
+  ASSERT(__kaos_events_start == __kaos_events_end ||
+         (__kaos_events_start >= 0x20000000 && __kaos_events_end <= 0x20020000),
+         "KAOS bit-band event table must be in STM32F407 SRAM1/SRAM2")
+  PROVIDE(__kaos_bitband_alias_base = 0x22000000);
 
   _siccmram = LOADADDR(.ccmram);
 

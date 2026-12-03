@@ -16,6 +16,10 @@
 #define FSM_PORT_ATOMIC_EVENTS 0
 #endif
 
+#if defined(FSM_PORT_BITBAND_EVENTS) && (FSM_PORT_BITBAND_EVENTS != 0) && (FSM_PORT_ATOMIC_EVENTS == 0) && (FSM_PROFILE_ENABLE == 0)
+#define FSM_BITBAND_POST_ENABLED
+#endif
+
 #if (FSM_PORT_ATOMIC_EVENTS != 0)
 #include <stdatomic.h>
 
@@ -47,6 +51,9 @@ typedef struct
 } fsm_timer_t;
 
 /* All mutable kernel state remains private to this translation unit. */
+#ifdef FSM_BITBAND_POST_ENABLED
+__attribute__((section(".bss.kaos_events")))
+#endif
 static fsm_ev_t fsm_table[FSM_LAST];
 static fsm_timer_t fsm_time_table[FSM_TIMER_COUNT];
 static fsm_time_t fsm_last_time;
@@ -296,7 +303,11 @@ fsm_status_t append_event(fsm_id_t fsm, fsm_event_t event)
         return FSM_STATUS_INVALID_EVENT;
     }
 
+#ifdef FSM_BITBAND_POST_ENABLED
+    fsm_port_set_event_bit(&fsm_table[(uint32_t)fsm].events_set, (uint32_t)event);
+#else
     post_events(fsm, to_events_set(event));
+#endif
 
     return FSM_STATUS_OK;
 }

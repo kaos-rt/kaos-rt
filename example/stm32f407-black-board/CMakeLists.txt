@@ -22,6 +22,7 @@ set(PROJECT_NAME kaos_stm32f407_black_board)
 set(KAOS_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 
 option(KAOS_STRICT_WARNINGS "Treat strict compiler diagnostics as errors" ON)
+option(KAOS_BITBAND_EVENTS "Post single events through STM32F407 SRAM bit-band" OFF)
 
 # Create an executable object type
 add_executable(${PROJECT_NAME})
@@ -65,6 +66,7 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
   # TIM2 APB1 timer clock in the example.
   # Update it together with the clock tree when integrating KAOS-RT.
   FSM_TIMER_CLOCK_HZ=16000000
+  $<$<BOOL:${KAOS_BITBAND_EVENTS}>:FSM_PORT_BITBAND_EVENTS=1>
 )
 
 # Linker options
