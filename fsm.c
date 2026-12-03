@@ -12,11 +12,26 @@
 
 #include "fsm.h"
 
+#ifndef FSM_PORT_ATOMIC_EVENTS
+#define FSM_PORT_ATOMIC_EVENTS 0
+#endif
+
+#if (FSM_PORT_ATOMIC_EVENTS != 0)
+#include <stdatomic.h>
+
+typedef _Atomic uint32_t fsm_pending_events_t;
+
+_Static_assert(sizeof(fsm_pending_events_t) == sizeof(uint32_t), "Pending events must fit in one word");
+__extension__ _Static_assert(__atomic_always_lock_free(sizeof(fsm_pending_events_t), 0), "Pending event atomics must be lock-free");
+#else
+typedef volatile uint32_t fsm_pending_events_t;
+#endif
+
 typedef struct
 {
     /* Application state and its coalescing event bitmap. */
     uint32_t state;
-    volatile uint32_t events_set;
+    fsm_pending_events_t events_set;
     fsm_t callback;
 } fsm_ev_t;
 
@@ -41,6 +56,16 @@ static uint32_t fsm_timer_next_slot;
 static fsm_profile_fsm_t fsm_profile_fsm[FSM_LAST];
 static fsm_profile_system_t fsm_profile_system;
 #endif
+
+/* The caller serializes any accompanying callback or state changes. */
+static inline void clear_fsm_events(uint32_t fsm)
+{
+#if (FSM_PORT_ATOMIC_EVENTS != 0)
+    atomic_store_explicit(&fsm_table[fsm].events_set, UINT32_C(0), memory_order_relaxed);
+#else
+    fsm_table[fsm].events_set = UINT32_C(0);
+#endif
+}
 
 /* Private validation and default behavior. */
 static uint32_t valid_fsm(fsm_id_t fsm)
@@ -86,7 +111,7 @@ void start_fsm(void)
     for (i = UINT32_C(0); i < (uint32_t)FSM_LAST; ++i)
     {
         fsm_table[i].callback = null_fsm;
-        fsm_table[i].events_set = UINT32_C(0);
+        clear_fsm_events(i);
         fsm_table[i].state = UINT32_C(0);
 
 #if (FSM_PROFILE_ENABLE != 0)
@@ -142,7 +167,7 @@ fsm_t set_fsm(fsm_id_t fsm, fsm_t callback)
     fsm_irq_state_t irq_state = fsm_port_irq_save();
     fsm_table[(uint32_t)fsm].callback = callback;
     fsm_table[(uint32_t)fsm].state = UINT32_C(0);
-    fsm_table[(uint32_t)fsm].events_set = UINT32_C(0);
+    clear_fsm_events((uint32_t)fsm);
     fsm_port_irq_restore(irq_state);
 
     return previous;
@@ -167,7 +192,7 @@ fsm_t remove_fsm(fsm_id_t fsm)
     fsm_irq_state_t irq_state = fsm_port_irq_save();
     fsm_table[(uint32_t)fsm].callback = null_fsm;
     fsm_table[(uint32_t)fsm].state = UINT32_C(0);
-    fsm_table[(uint32_t)fsm].events_set = UINT32_C(0);
+    clear_fsm_events((uint32_t)fsm);
     fsm_port_irq_restore(irq_state);
 
     return previous;
@@ -232,21 +257,31 @@ fsm_status_t fsm_profile_get_system(fsm_profile_system_t *profile)
 /* Event API. append_event() is the only public API permitted from an ISR. */
 static void post_events(fsm_id_t fsm, fsm_events_t events)
 {
-    /* Keep the bitmap update atomic with dispatcher take-and-clear. */
+#if (FSM_PORT_ATOMIC_EVENTS == 0) || (FSM_PROFILE_ENABLE != 0)
     fsm_irq_state_t irq_state = fsm_port_irq_save();
+#endif
+
+#if (FSM_PORT_ATOMIC_EVENTS != 0)
+    const uint32_t previous = atomic_fetch_or_explicit(&fsm_table[(uint32_t)fsm].events_set, events.mask, memory_order_release);
+#else
+    const uint32_t previous = fsm_table[(uint32_t)fsm].events_set;
+    fsm_table[(uint32_t)fsm].events_set = previous | events.mask;
+#endif
 
 #if (FSM_PROFILE_ENABLE != 0)
-    if ((fsm_table[(uint32_t)fsm].events_set & events.mask) != UINT32_C(0))
+    if ((previous & events.mask) != UINT32_C(0))
     {
         fsm_profile_system.coalesced_event_posts += UINT32_C(1);
     }
 
     fsm_profile_system.event_posts += UINT32_C(1);
+#else
+    (void)previous;
 #endif
 
-    fsm_table[(uint32_t)fsm].events_set |= events.mask;
-
+#if (FSM_PORT_ATOMIC_EVENTS == 0) || (FSM_PROFILE_ENABLE != 0)
     fsm_port_irq_restore(irq_state);
+#endif
 }
 
 fsm_status_t append_event(fsm_id_t fsm, fsm_event_t event)
@@ -280,11 +315,16 @@ fsm_status_t remove_event(fsm_id_t fsm, fsm_event_t event)
 
     {
         fsm_events_t events = to_events_set(event);
+
+#if (FSM_PORT_ATOMIC_EVENTS != 0)
+        (void)atomic_fetch_and_explicit(&fsm_table[(uint32_t)fsm].events_set, ~events.mask, memory_order_relaxed);
+#else
         fsm_irq_state_t irq_state = fsm_port_irq_save();
 
         fsm_table[(uint32_t)fsm].events_set &= ~events.mask;
 
         fsm_port_irq_restore(irq_state);
+#endif
     }
 
     return FSM_STATUS_OK;
@@ -298,11 +338,15 @@ fsm_status_t remove_events(fsm_id_t fsm)
     }
 
     {
+#if (FSM_PORT_ATOMIC_EVENTS == 0)
         fsm_irq_state_t irq_state = fsm_port_irq_save();
+#endif
 
-        fsm_table[(uint32_t)fsm].events_set = UINT32_C(0);
+        clear_fsm_events((uint32_t)fsm);
 
+#if (FSM_PORT_ATOMIC_EVENTS == 0)
         fsm_port_irq_restore(irq_state);
+#endif
     }
 
     return FSM_STATUS_OK;
@@ -503,11 +547,15 @@ void remove_timers(fsm_id_t fsm)
 
 static inline fsm_events_t take_fsm_events(uint32_t fsm)
 {
+#if (FSM_PORT_ATOMIC_EVENTS != 0)
+    fsm_events_t events = { .mask = atomic_exchange_explicit(&fsm_table[fsm].events_set, UINT32_C(0), memory_order_acquire) };
+#else
     fsm_irq_state_t irq_state = fsm_port_irq_save();
     fsm_events_t events = { .mask = fsm_table[fsm].events_set };
 
-    fsm_table[fsm].events_set = UINT32_C(0);
+    clear_fsm_events(fsm);
     fsm_port_irq_restore(irq_state);
+#endif
 
     return events;
 }
@@ -589,10 +637,14 @@ void main_fsm(void)
 #if (FSM_PORT_EVENT_POLL_REQUIRES_IRQ_LOCK != 0)
             fsm_events_t events = take_fsm_events(i);
 #else
+#if (FSM_PORT_ATOMIC_EVENTS != 0)
+            fsm_events_t events = { .mask = atomic_load_explicit(&fsm_table[i].events_set, memory_order_relaxed) };
+#else
             fsm_events_t events = { .mask = fsm_table[i].events_set };
+#endif
             if (events.mask != UINT32_C(0))
             {
-                /* The second check closes the IRQ race after the speculative outer read. */
+                /* Take a fresh snapshot and clear it as one indivisible operation. */
                 events = take_fsm_events(i);
             }
 #endif
@@ -612,7 +664,7 @@ void main_fsm(void)
                     fsm_irq_state_t irq_state = fsm_port_irq_save();
 
                     fsm_table[i].state = UINT32_C(0);
-                    fsm_table[i].events_set = UINT32_C(0);
+                    clear_fsm_events(i);
 
                     fsm_port_irq_restore(irq_state);
                 }

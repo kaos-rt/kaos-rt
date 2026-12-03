@@ -28,6 +28,13 @@ typedef uint64_t fsm_profile_tick_t;
 #define FSM_PORT_WEAK __attribute__((weak))
 #define FSM_PORT_EVENT_POLL_REQUIRES_IRQ_LOCK  0
 
+/* Permit a build to opt out when measuring the IRQ-masked implementation. */
+#ifndef FSM_PORT_ATOMIC_EVENTS
+#if defined(__riscv_zaamo) || defined(__riscv_atomic)
+#define FSM_PORT_ATOMIC_EVENTS 1
+#endif
+#endif
+
 #define FSM_PORT_STK_CTLR_STE    (UINT32_C(1) << 0)
 #define FSM_PORT_STK_CTLR_STCLK  (UINT32_C(1) << 2)
 #define FSM_PORT_STK_CTLR_STRE   (UINT32_C(1) << 3)
