@@ -28,9 +28,15 @@ typedef uint64_t fsm_profile_tick_t;
 #define FSM_PORT_WEAK __attribute__((weak))
 #define FSM_PORT_EVENT_POLL_REQUIRES_IRQ_LOCK  0
 
-/* Select AMOs for the full RISC-V A extension. Allow a build to opt out. */
-#if !defined(FSM_PORT_ATOMIC_EVENTS) && defined(__riscv_atomic)
+#if defined(__riscv_zaamo) && !defined(__riscv_atomic) && defined(__GNUC__) && (__GNUC__ >= 15) && !defined(__clang__)
+/* GCC emits word AMOs for event masks; its general check also covers compare-exchange. */
+#define FSM_PORT_ATOMIC_EVENTS_CHECK 1
+#endif
+
+#ifndef FSM_PORT_ATOMIC_EVENTS
+#if defined(__riscv_atomic) || defined(FSM_PORT_ATOMIC_EVENTS_CHECK)
 #define FSM_PORT_ATOMIC_EVENTS 1
+#endif
 #endif
 
 #define FSM_PORT_STK_CTLR_STE    (UINT32_C(1) << 0)

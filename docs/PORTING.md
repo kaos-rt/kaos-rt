@@ -59,12 +59,25 @@ mask without a lock is unsafe on the platform, set
 `FSM_PORT_EVENT_POLL_REQUIRES_IRQ_LOCK` to `1`.
 
 The CH32V20x and CH32V30x ports select `FSM_PORT_ATOMIC_EVENTS=1` when
-the target has the full RISC-V A extension. A port may select this option only
-when its C atomics emit native operations without software retries or library
-calls on aligned words in normal RAM. Use `FSM_PORT_ATOMIC_EVENTS=0` to
-select the IRQ-masked implementation. Posting and capturing use
+the target has the full RISC-V A extension, or when GCC 15 or later targets
+Zaamo without the full A extension. GCC's general lock-free check covers
+compare-exchange as well. The Zaamo case relies on native instructions for
+the narrower set of aligned 32-bit operations used by the event mask.
+A port may select this option when those operations use native instructions
+without software retries or library calls on aligned words in normal RAM.
+Use `FSM_PORT_ATOMIC_EVENTS=0` to select the IRQ-masked implementation. Posting and capturing use
 release/acquire ordering. Profiling still masks IRQs when updating the
 event counters. Changes to the FSM table still use critical sections.
+
+The kernel checks the selected C atomics with `__atomic_always_lock_free()` by
+default. A port with a verified narrower set of native word operations may
+provide `FSM_PORT_ATOMIC_EVENTS_CHECK` as a compile-time expression instead.
+
+A port may define `FSM_PORT_HAS_SINGLE_EVENT_POST` and provide a
+`static inline void fsm_port_post_single_event(volatile uint32_t *pending, uint32_t event)`
+to post one validated event. The port can use `FSM_PORT_EVENT_TABLE_ATTR` to
+place the FSM table in the required memory. Enable this hook only in
+configurations where it preserves the event and profiling contracts.
 
 ## Profiling
 

@@ -16,8 +16,8 @@
 #define FSM_PORT_ATOMIC_EVENTS 0
 #endif
 
-#if defined(FSM_PORT_BITBAND_EVENTS) && (FSM_PORT_BITBAND_EVENTS != 0) && (FSM_PORT_ATOMIC_EVENTS == 0) && (FSM_PROFILE_ENABLE == 0)
-#define FSM_BITBAND_POST_ENABLED
+#ifndef FSM_PORT_EVENT_TABLE_ATTR
+#define FSM_PORT_EVENT_TABLE_ATTR
 #endif
 
 #if (FSM_PORT_ATOMIC_EVENTS != 0)
@@ -26,7 +26,10 @@
 typedef _Atomic uint32_t fsm_pending_events_t;
 
 _Static_assert(sizeof(fsm_pending_events_t) == sizeof(uint32_t), "Pending events must fit in one word");
-__extension__ _Static_assert(__atomic_always_lock_free(sizeof(fsm_pending_events_t), 0), "Pending event atomics must be lock-free");
+#ifndef FSM_PORT_ATOMIC_EVENTS_CHECK
+#define FSM_PORT_ATOMIC_EVENTS_CHECK __atomic_always_lock_free(sizeof(fsm_pending_events_t), 0)
+#endif
+__extension__ _Static_assert(FSM_PORT_ATOMIC_EVENTS_CHECK, "Pending event atomics must be lock-free");
 #else
 typedef volatile uint32_t fsm_pending_events_t;
 #endif
@@ -51,10 +54,7 @@ typedef struct
 } fsm_timer_t;
 
 /* All mutable kernel state remains private to this translation unit. */
-#ifdef FSM_BITBAND_POST_ENABLED
-__attribute__((section(".bss.kaos_events")))
-#endif
-static fsm_ev_t fsm_table[FSM_LAST];
+static FSM_PORT_EVENT_TABLE_ATTR fsm_ev_t fsm_table[FSM_LAST];
 static fsm_timer_t fsm_time_table[FSM_TIMER_COUNT];
 static fsm_time_t fsm_last_time;
 static uint32_t fsm_timer_next_slot;
@@ -63,6 +63,17 @@ static uint32_t fsm_timer_next_slot;
 static fsm_profile_fsm_t fsm_profile_fsm[FSM_LAST];
 static fsm_profile_system_t fsm_profile_system;
 #endif
+
+/* Private validation and default behavior. */
+static uint32_t valid_fsm(fsm_id_t fsm)
+{
+    return (uint32_t)((uint32_t)fsm < (uint32_t)FSM_LAST);
+}
+
+static uint32_t valid_event(fsm_event_t event)
+{
+    return (uint32_t)((uint32_t)event < (uint32_t)FSM_EVENT_COUNT);
+}
 
 /* The caller serializes any accompanying callback or state changes. */
 static inline void clear_fsm_events(uint32_t fsm)
@@ -74,15 +85,136 @@ static inline void clear_fsm_events(uint32_t fsm)
 #endif
 }
 
-/* Private validation and default behavior. */
-static uint32_t valid_fsm(fsm_id_t fsm)
+static inline fsm_events_t take_fsm_events(uint32_t fsm)
 {
-    return (uint32_t)((uint32_t)fsm < (uint32_t)FSM_LAST);
+    fsm_events_t events;
+
+#if (FSM_PORT_EVENT_POLL_REQUIRES_IRQ_LOCK == 0)
+#if (FSM_PORT_ATOMIC_EVENTS != 0)
+    events.mask = atomic_load_explicit(&fsm_table[fsm].events_set, memory_order_relaxed);
+#else
+    events.mask = fsm_table[fsm].events_set;
+#endif
+    if (events.mask == UINT32_C(0))
+    {
+        return events;
+    }
+#endif
+
+    /* Take a fresh snapshot and clear it as one indivisible operation. */
+#if (FSM_PORT_ATOMIC_EVENTS != 0)
+    events.mask = atomic_exchange_explicit(&fsm_table[fsm].events_set, UINT32_C(0), memory_order_acquire);
+#else
+    fsm_irq_state_t irq_state = fsm_port_irq_save();
+    events.mask = fsm_table[fsm].events_set;
+
+    clear_fsm_events(fsm);
+    fsm_port_irq_restore(irq_state);
+#endif
+
+    return events;
 }
 
-static uint32_t valid_event(fsm_event_t event)
+/* Event API. append_event() is the only public API permitted from an ISR. */
+static void post_events(fsm_id_t fsm, fsm_events_t events)
 {
-    return (uint32_t)((uint32_t)event < (uint32_t)FSM_EVENT_COUNT);
+#if (FSM_PORT_ATOMIC_EVENTS == 0) || (FSM_PROFILE_ENABLE != 0)
+    fsm_irq_state_t irq_state = fsm_port_irq_save();
+#endif
+
+#if (FSM_PORT_ATOMIC_EVENTS != 0)
+    const uint32_t previous = atomic_fetch_or_explicit(&fsm_table[(uint32_t)fsm].events_set, events.mask, memory_order_release);
+#else
+    const uint32_t previous = fsm_table[(uint32_t)fsm].events_set;
+    fsm_table[(uint32_t)fsm].events_set = previous | events.mask;
+#endif
+
+#if (FSM_PROFILE_ENABLE != 0)
+    if ((previous & events.mask) != UINT32_C(0))
+    {
+        fsm_profile_system.coalesced_event_posts += UINT32_C(1);
+    }
+
+    fsm_profile_system.event_posts += UINT32_C(1);
+#else
+    (void)previous;
+#endif
+
+#if (FSM_PORT_ATOMIC_EVENTS == 0) || (FSM_PROFILE_ENABLE != 0)
+    fsm_port_irq_restore(irq_state);
+#endif
+}
+
+fsm_status_t append_event(fsm_id_t fsm, fsm_event_t event)
+{
+    if (valid_fsm(fsm) == UINT32_C(0))
+    {
+        return FSM_STATUS_INVALID_FSM;
+    }
+
+    if (valid_event(event) == UINT32_C(0))
+    {
+        return FSM_STATUS_INVALID_EVENT;
+    }
+
+#ifdef FSM_PORT_HAS_SINGLE_EVENT_POST
+    fsm_port_post_single_event(&fsm_table[(uint32_t)fsm].events_set, (uint32_t)event);
+#else
+    post_events(fsm, to_events_set(event));
+#endif
+
+    return FSM_STATUS_OK;
+}
+
+fsm_status_t remove_event(fsm_id_t fsm, fsm_event_t event)
+{
+    if (valid_fsm(fsm) == UINT32_C(0))
+    {
+        return FSM_STATUS_INVALID_FSM;
+    }
+
+    if (valid_event(event) == UINT32_C(0))
+    {
+        return FSM_STATUS_INVALID_EVENT;
+    }
+
+    {
+        fsm_events_t events = to_events_set(event);
+
+#if (FSM_PORT_ATOMIC_EVENTS != 0)
+        (void)atomic_fetch_and_explicit(&fsm_table[(uint32_t)fsm].events_set, ~events.mask, memory_order_relaxed);
+#else
+        fsm_irq_state_t irq_state = fsm_port_irq_save();
+
+        fsm_table[(uint32_t)fsm].events_set &= ~events.mask;
+
+        fsm_port_irq_restore(irq_state);
+#endif
+    }
+
+    return FSM_STATUS_OK;
+}
+
+fsm_status_t remove_events(fsm_id_t fsm)
+{
+    if (valid_fsm(fsm) == UINT32_C(0))
+    {
+        return FSM_STATUS_INVALID_FSM;
+    }
+
+    {
+#if (FSM_PORT_ATOMIC_EVENTS == 0)
+        fsm_irq_state_t irq_state = fsm_port_irq_save();
+#endif
+
+        clear_fsm_events((uint32_t)fsm);
+
+#if (FSM_PORT_ATOMIC_EVENTS == 0)
+        fsm_port_irq_restore(irq_state);
+#endif
+    }
+
+    return FSM_STATUS_OK;
 }
 
 /* A removed slot remains dispatchable, but deliberately has no side effects. */
@@ -260,108 +392,6 @@ fsm_status_t fsm_profile_get_system(fsm_profile_system_t *profile)
     return FSM_STATUS_OK;
 }
 #endif
-
-/* Event API. append_event() is the only public API permitted from an ISR. */
-static void post_events(fsm_id_t fsm, fsm_events_t events)
-{
-#if (FSM_PORT_ATOMIC_EVENTS == 0) || (FSM_PROFILE_ENABLE != 0)
-    fsm_irq_state_t irq_state = fsm_port_irq_save();
-#endif
-
-#if (FSM_PORT_ATOMIC_EVENTS != 0)
-    const uint32_t previous = atomic_fetch_or_explicit(&fsm_table[(uint32_t)fsm].events_set, events.mask, memory_order_release);
-#else
-    const uint32_t previous = fsm_table[(uint32_t)fsm].events_set;
-    fsm_table[(uint32_t)fsm].events_set = previous | events.mask;
-#endif
-
-#if (FSM_PROFILE_ENABLE != 0)
-    if ((previous & events.mask) != UINT32_C(0))
-    {
-        fsm_profile_system.coalesced_event_posts += UINT32_C(1);
-    }
-
-    fsm_profile_system.event_posts += UINT32_C(1);
-#else
-    (void)previous;
-#endif
-
-#if (FSM_PORT_ATOMIC_EVENTS == 0) || (FSM_PROFILE_ENABLE != 0)
-    fsm_port_irq_restore(irq_state);
-#endif
-}
-
-fsm_status_t append_event(fsm_id_t fsm, fsm_event_t event)
-{
-    if (valid_fsm(fsm) == UINT32_C(0))
-    {
-        return FSM_STATUS_INVALID_FSM;
-    }
-
-    if (valid_event(event) == UINT32_C(0))
-    {
-        return FSM_STATUS_INVALID_EVENT;
-    }
-
-#ifdef FSM_BITBAND_POST_ENABLED
-    fsm_port_set_event_bit(&fsm_table[(uint32_t)fsm].events_set, (uint32_t)event);
-#else
-    post_events(fsm, to_events_set(event));
-#endif
-
-    return FSM_STATUS_OK;
-}
-
-fsm_status_t remove_event(fsm_id_t fsm, fsm_event_t event)
-{
-    if (valid_fsm(fsm) == UINT32_C(0))
-    {
-        return FSM_STATUS_INVALID_FSM;
-    }
-
-    if (valid_event(event) == UINT32_C(0))
-    {
-        return FSM_STATUS_INVALID_EVENT;
-    }
-
-    {
-        fsm_events_t events = to_events_set(event);
-
-#if (FSM_PORT_ATOMIC_EVENTS != 0)
-        (void)atomic_fetch_and_explicit(&fsm_table[(uint32_t)fsm].events_set, ~events.mask, memory_order_relaxed);
-#else
-        fsm_irq_state_t irq_state = fsm_port_irq_save();
-
-        fsm_table[(uint32_t)fsm].events_set &= ~events.mask;
-
-        fsm_port_irq_restore(irq_state);
-#endif
-    }
-
-    return FSM_STATUS_OK;
-}
-
-fsm_status_t remove_events(fsm_id_t fsm)
-{
-    if (valid_fsm(fsm) == UINT32_C(0))
-    {
-        return FSM_STATUS_INVALID_FSM;
-    }
-
-    {
-#if (FSM_PORT_ATOMIC_EVENTS == 0)
-        fsm_irq_state_t irq_state = fsm_port_irq_save();
-#endif
-
-        clear_fsm_events((uint32_t)fsm);
-
-#if (FSM_PORT_ATOMIC_EVENTS == 0)
-        fsm_port_irq_restore(irq_state);
-#endif
-    }
-
-    return FSM_STATUS_OK;
-}
 
 /* Timer allocation and lifetime. */
 static inline fsm_timer_id_t fsm_timer_make_id(uint32_t slot, uint32_t generation_low, uint16_t generation_high)
@@ -556,21 +586,6 @@ void remove_timers(fsm_id_t fsm)
     }
 }
 
-static inline fsm_events_t take_fsm_events(uint32_t fsm)
-{
-#if (FSM_PORT_ATOMIC_EVENTS != 0)
-    fsm_events_t events = { .mask = atomic_exchange_explicit(&fsm_table[fsm].events_set, UINT32_C(0), memory_order_acquire) };
-#else
-    fsm_irq_state_t irq_state = fsm_port_irq_save();
-    fsm_events_t events = { .mask = fsm_table[fsm].events_set };
-
-    clear_fsm_events(fsm);
-    fsm_port_irq_restore(irq_state);
-#endif
-
-    return events;
-}
-
 /* Dispatcher. One pass services the hook, timers, then FSMs in ascending ID order. */
 void main_fsm(void)
 {
@@ -645,20 +660,7 @@ void main_fsm(void)
 
         for (i = UINT32_C(0); i < (uint32_t)FSM_LAST; ++i)
         {
-#if (FSM_PORT_EVENT_POLL_REQUIRES_IRQ_LOCK != 0)
             fsm_events_t events = take_fsm_events(i);
-#else
-#if (FSM_PORT_ATOMIC_EVENTS != 0)
-            fsm_events_t events = { .mask = atomic_load_explicit(&fsm_table[i].events_set, memory_order_relaxed) };
-#else
-            fsm_events_t events = { .mask = fsm_table[i].events_set };
-#endif
-            if (events.mask != UINT32_C(0))
-            {
-                /* Take a fresh snapshot and clear it as one indivisible operation. */
-                events = take_fsm_events(i);
-            }
-#endif
 
             if (events.mask != UINT32_C(0))
             {
