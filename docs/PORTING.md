@@ -66,8 +66,11 @@ the narrower set of aligned 32-bit operations used by the event mask.
 A port may select this option when those operations use native instructions
 without software retries or library calls on aligned words in normal RAM.
 Use `FSM_PORT_ATOMIC_EVENTS=0` to select the IRQ-masked implementation. Posting and capturing use
-release/acquire ordering. Profiling still masks IRQs when updating the
-event counters. Changes to the FSM table still use critical sections.
+release/acquire ordering. In the atomic mode, profiling increments the
+32-bit event counters with relaxed atomic add operations. The port must
+provide these operations without software retries or library calls. Taking
+a profiling snapshot, resetting the counters, and changing the FSM table
+still use critical sections.
 
 The kernel checks the selected C atomics with `__atomic_always_lock_free()` by
 default. A port with a verified narrower set of native word operations may

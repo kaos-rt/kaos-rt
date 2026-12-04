@@ -115,10 +115,22 @@ static inline fsm_events_t take_fsm_events(uint32_t fsm)
     return events;
 }
 
+#if (FSM_PROFILE_ENABLE != 0)
+static inline void increment_event_counter(uint32_t *counter)
+{
+#if (FSM_PORT_ATOMIC_EVENTS != 0)
+    /* The foreground reads and resets these counters with IRQs excluded. */
+    (void)__atomic_fetch_add(counter, UINT32_C(1), __ATOMIC_RELAXED);
+#else
+    *counter += UINT32_C(1);
+#endif
+}
+#endif
+
 /* Event API. append_event() is the only public API permitted from an ISR. */
 static void post_events(fsm_id_t fsm, fsm_events_t events)
 {
-#if (FSM_PORT_ATOMIC_EVENTS == 0) || (FSM_PROFILE_ENABLE != 0)
+#if (FSM_PORT_ATOMIC_EVENTS == 0)
     fsm_irq_state_t irq_state = fsm_port_irq_save();
 #endif
 
@@ -130,17 +142,16 @@ static void post_events(fsm_id_t fsm, fsm_events_t events)
 #endif
 
 #if (FSM_PROFILE_ENABLE != 0)
+    increment_event_counter(&fsm_profile_system.event_posts);
     if ((previous & events.mask) != UINT32_C(0))
     {
-        fsm_profile_system.coalesced_event_posts += UINT32_C(1);
+        increment_event_counter(&fsm_profile_system.coalesced_event_posts);
     }
-
-    fsm_profile_system.event_posts += UINT32_C(1);
 #else
     (void)previous;
 #endif
 
-#if (FSM_PORT_ATOMIC_EVENTS == 0) || (FSM_PROFILE_ENABLE != 0)
+#if (FSM_PORT_ATOMIC_EVENTS == 0)
     fsm_port_irq_restore(irq_state);
 #endif
 }
