@@ -3,6 +3,12 @@
 
 #include <stdint.h>
 
+#ifdef __cplusplus
+#define FSM_STATIC_ASSERT static_assert
+#else
+#define FSM_STATIC_ASSERT _Static_assert
+#endif
+
 /* Logical timer resolution. A hardware port may require exact clock division. */
 #ifndef FSM_TICK_FREQ_HZ
 #define FSM_TICK_FREQ_HZ        UINT32_C(100000)

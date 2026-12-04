@@ -57,14 +57,14 @@ typedef struct
 
 #define FSM_PORT_SYSTICK ((fsm_port_systick_t *)UINT32_C(0xE000F000))
 
-_Static_assert(((uint64_t)FSM_SYSTICK_CLOCK_HZ >= UINT64_C(1000000)) && ((uint64_t)FSM_SYSTICK_CLOCK_HZ <= UINT32_MAX),
+FSM_STATIC_ASSERT(((uint64_t)FSM_SYSTICK_CLOCK_HZ >= UINT64_C(1000000)) && ((uint64_t)FSM_SYSTICK_CLOCK_HZ <= UINT32_MAX),
     "FSM_SYSTICK_CLOCK_HZ must be in the range 1000000..UINT32_MAX");
 
-_Static_assert(
+FSM_STATIC_ASSERT(
     (FSM_SYSTICK_CLOCK_HZ % FSM_TICK_FREQ_HZ) == UINT32_C(0),
     "SysTick clock must be an integer multiple of FSM_TICK_FREQ_HZ");
 
-_Static_assert(
+FSM_STATIC_ASSERT(
     (FSM_SYSTICK_CLOCK_HZ % UINT32_C(1000000)) == UINT32_C(0),
     "SysTick clock must be an integer multiple of 1 MHz");
 
@@ -99,7 +99,8 @@ static inline void fsm_port_time_init(void)
 
 static inline fsm_time_t fsm_port_time_now(void)
 {
-    return (fsm_time_t){ .ticks = (uint32_t)(fsm_port_systick_now() / (uint64_t)(FSM_SYSTICK_CLOCK_HZ / FSM_TICK_FREQ_HZ)) };
+    const fsm_time_t now = {(uint32_t)(fsm_port_systick_now() / (uint64_t)(FSM_SYSTICK_CLOCK_HZ / FSM_TICK_FREQ_HZ))};
+    return now;
 }
 
 static inline uint64_t port_uptime_usec(void)

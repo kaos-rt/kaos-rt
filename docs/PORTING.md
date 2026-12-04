@@ -25,6 +25,19 @@ The kernel declares `fsm_time_t` and `fsm_duration_t` before including
 `fsm_port.h`. The port returns `fsm_time_t`, and application code specifies
 intervals using `fsm_duration_t`.
 
+## C++ integration
+
+Compile `fsm.c` and the port's `.c` files as C17 and include `fsm.h` directly
+in C++17 application code. Use the same port, `fsm_instance.h`, configuration
+defines, and target ABI when compiling both languages. Define callbacks and
+an application override of `fsm_loop_service()` with C linkage. Keep C++
+exceptions within C++ code. Use `-std=gnu17` for C files if your SDK headers
+require GNU C extensions, as some WCH SDK versions do.
+
+In a custom port, keep headers included by `fsm.h` usable in both languages.
+Use `FSM_STATIC_ASSERT` for shared compile-time checks and declare functions
+implemented in C with C linkage.
+
 ## Time
 
 `fsm_port_time_now()` returns the low 32 bits of a monotonic logical tick

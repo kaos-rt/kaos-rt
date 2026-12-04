@@ -17,7 +17,6 @@ target_compile_options(${PROJECT_NAME} PUBLIC
         -ggdb
       >
       $<$<COMPILE_LANGUAGE:CXX>: 
-        -std=c17
         -fstack-usage
         -Wall
         -Wextra
@@ -55,7 +54,6 @@ target_compile_options(${PROJECT_NAME} PUBLIC
         -Os
       >
       $<$<COMPILE_LANGUAGE:CXX>: 
-        -std=gnu11
         -fstack-usage
         -Wall
         -Wextra

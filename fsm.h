@@ -68,14 +68,14 @@ typedef struct
     uint16_t slot;
 } fsm_timer_id_t;
 
-_Static_assert(sizeof(fsm_time_t) == sizeof(uint32_t), "fsm_time_t must remain 32-bit");
-_Static_assert(sizeof(fsm_duration_t) == sizeof(uint32_t), "fsm_duration_t must remain 32-bit");
-_Static_assert(sizeof(fsm_events_t) == sizeof(uint32_t), "fsm_events_t must remain 32-bit");
-_Static_assert(sizeof(fsm_timer_id_t) == (sizeof(uint32_t) * 2U), "fsm_timer_id_t must remain 8 bytes");
+FSM_STATIC_ASSERT(sizeof(fsm_time_t) == sizeof(uint32_t), "fsm_time_t must remain 32-bit");
+FSM_STATIC_ASSERT(sizeof(fsm_duration_t) == sizeof(uint32_t), "fsm_duration_t must remain 32-bit");
+FSM_STATIC_ASSERT(sizeof(fsm_events_t) == sizeof(uint32_t), "fsm_events_t must remain 32-bit");
+FSM_STATIC_ASSERT(sizeof(fsm_timer_id_t) == (sizeof(uint32_t) * 2U), "fsm_timer_id_t must remain 8 bytes");
 
 #include "fsm_instance.h"
 
-_Static_assert(((uint64_t)FSM_TICK_FREQ_HZ >= UINT64_C(1)) && ((uint64_t)FSM_TICK_FREQ_HZ <= UINT32_MAX),
+FSM_STATIC_ASSERT(((uint64_t)FSM_TICK_FREQ_HZ >= UINT64_C(1)) && ((uint64_t)FSM_TICK_FREQ_HZ <= UINT32_MAX),
                "FSM_TICK_FREQ_HZ must be in the range 1..UINT32_MAX");
 
 #include "fsm_port.h"
@@ -84,8 +84,12 @@ _Static_assert(((uint64_t)FSM_TICK_FREQ_HZ >= UINT64_C(1)) && ((uint64_t)FSM_TIC
 #define FSM_PORT_EVENT_POLL_REQUIRES_IRQ_LOCK  0
 #endif
 
-_Static_assert((FSM_PORT_EVENT_POLL_REQUIRES_IRQ_LOCK == 0) || (FSM_PORT_EVENT_POLL_REQUIRES_IRQ_LOCK == 1),
+FSM_STATIC_ASSERT((FSM_PORT_EVENT_POLL_REQUIRES_IRQ_LOCK == 0) || (FSM_PORT_EVENT_POLL_REQUIRES_IRQ_LOCK == 1),
                "FSM_PORT_EVENT_POLL_REQUIRES_IRQ_LOCK must be 0 or 1");
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 typedef uint32_t (*fsm_t)(uint32_t state, fsm_events_t events);
 
@@ -99,7 +103,11 @@ typedef enum
 } fsm_status_t;
 
 /* Event bitmap sentinel and the invalid FSM identifier. */
+#ifdef __cplusplus
+#define FSM_EVENTS_NONE      (fsm_events_t{})
+#else
 #define FSM_EVENTS_NONE      ((fsm_events_t){ .mask = UINT32_C(0) })
+#endif
 #define FSM_INVALID_ID       FSM_LAST
 
 #if (FSM_PROFILE_ENABLE != 0)
@@ -127,7 +135,11 @@ typedef struct
 #endif
 
 /* A timer ID contains its slot and a non-zero 48-bit reuse generation. */
+#ifdef __cplusplus
+#define FSM_TIMER_INVALID_ID      (fsm_timer_id_t{})
+#else
 #define FSM_TIMER_INVALID_ID      ((fsm_timer_id_t){0})
+#endif
 
 typedef enum
 {
@@ -136,25 +148,25 @@ typedef enum
 } fsm_timer_result_t;
 
 /* Compile-time configuration contract. */
-_Static_assert(FSM_LAST > 0,
+FSM_STATIC_ASSERT(FSM_LAST > 0,
                "At least one FSM must be declared");
 
-_Static_assert(FSM_TIMER_COUNT > UINT32_C(0),
+FSM_STATIC_ASSERT(FSM_TIMER_COUNT > UINT32_C(0),
                "FSM_TIMER_COUNT must be greater than zero");
 
-_Static_assert(FSM_TIMER_COUNT <= UINT32_C(256),
+FSM_STATIC_ASSERT(FSM_TIMER_COUNT <= UINT32_C(256),
                "FSM_TIMER_COUNT exceeds the supported capacity");
 
-_Static_assert(FSM_EVENT_COUNT > 0,
+FSM_STATIC_ASSERT(FSM_EVENT_COUNT > 0,
                "At least one event must be declared");
 
-_Static_assert(FSM_EVENT_COUNT <= UINT32_C(32),
+FSM_STATIC_ASSERT(FSM_EVENT_COUNT <= UINT32_C(32),
                "FSM_EVENT_COUNT exceeds event bitmap capacity");
 
-_Static_assert((FSM_PROFILE_ENABLE == 0) || (FSM_PROFILE_ENABLE == 1),
+FSM_STATIC_ASSERT((FSM_PROFILE_ENABLE == 0) || (FSM_PROFILE_ENABLE == 1),
                "FSM_PROFILE_ENABLE must be 0 or 1");
 
-_Static_assert((FSM_TEST_ENABLE == 0) || (FSM_TEST_ENABLE == 1),
+FSM_STATIC_ASSERT((FSM_TEST_ENABLE == 0) || (FSM_TEST_ENABLE == 1),
                "FSM_TEST_ENABLE must be 0 or 1");
 
 /* Event and logical-time helpers. */
@@ -173,7 +185,8 @@ static inline fsm_events_t to_events_set(fsm_event_t event)
 
 static inline fsm_events_t fsm_events_union(fsm_events_t left, fsm_events_t right)
 {
-    return (fsm_events_t){ .mask = left.mask | right.mask };
+    const fsm_events_t events = {left.mask | right.mask};
+    return events;
 }
 
 static inline uint32_t fsm_events_is_empty(fsm_events_t events)
@@ -204,7 +217,8 @@ static inline fsm_duration_t fsm_duration_from_units(uint32_t value, uint32_t un
 
     if ((value == UINT32_C(0)) || (units_per_second == UINT32_C(0)))
     {
-        return (fsm_duration_t){ .ticks = UINT32_C(0) };
+        const fsm_duration_t zero = {UINT32_C(0)};
+        return zero;
     }
 
     product = (uint64_t)value * (uint64_t)FSM_TICK_FREQ_HZ;
@@ -217,10 +231,12 @@ static inline fsm_duration_t fsm_duration_from_units(uint32_t value, uint32_t un
 
     if (ticks > (uint64_t)UINT32_MAX)
     {
-        return (fsm_duration_t){ .ticks = UINT32_C(0) };
+        const fsm_duration_t zero = {UINT32_C(0)};
+        return zero;
     }
 
-    return (fsm_duration_t){ .ticks = (uint32_t)ticks };
+    const fsm_duration_t duration = {(uint32_t)ticks};
+    return duration;
 }
 
 static inline fsm_duration_t fsm_duration_from_us(uint32_t value)
@@ -241,7 +257,8 @@ static inline fsm_duration_t fsm_duration_from_s(uint32_t value)
 static inline fsm_duration_t fsm_time_elapsed(fsm_time_t since, fsm_time_t now)
 {
     /* Unsigned subtraction preserves elapsed time across one counter wrap. */
-    return (fsm_duration_t){ .ticks = now.ticks - since.ticks };
+    const fsm_duration_t duration = {now.ticks - since.ticks};
+    return duration;
 }
 
 /* Timer-handle validity is the only public handle inspection operation. */
@@ -283,6 +300,10 @@ fsm_status_t fsm_profile_get_system(fsm_profile_system_t * FSM_NONNULL profile) 
 #if (FSM_TEST_ENABLE != 0)
 /* Test build only: execute one complete main-loop pass and return. */
 void fsm_test_run_once(void);
+#endif
+
+#ifdef __cplusplus
+}
 #endif
 
 #if FSM_HAS_NULLABILITY

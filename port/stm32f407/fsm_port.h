@@ -21,6 +21,10 @@
 #error "Define FSM_TIMER_CLOCK_HZ as the actual APB1 timer clock for TIM2"
 #endif
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Core-visible port types. */
 typedef uint32_t fsm_irq_state_t;
 typedef uint32_t fsm_profile_tick_t;
@@ -63,23 +67,23 @@ static inline void fsm_port_post_single_event(volatile uint32_t *pending, uint32
 #endif
 
 /* TIM2 uses a 16-bit prescaler and remains a free-running 32-bit counter. */
-_Static_assert(
+FSM_STATIC_ASSERT(
     (FSM_TIMER_CLOCK_HZ % FSM_PORT_TIME_SOURCE_HZ) == UINT32_C(0),
     "TIM2 clock must be an integer multiple of 1 MHz");
 
-_Static_assert(
+FSM_STATIC_ASSERT(
     (FSM_TIMER_CLOCK_HZ / FSM_PORT_TIME_SOURCE_HZ) >= UINT32_C(1),
     "TIM2 clock is lower than 1 MHz");
 
-_Static_assert(
+FSM_STATIC_ASSERT(
     (FSM_TIMER_CLOCK_HZ / FSM_PORT_TIME_SOURCE_HZ) <= UINT32_C(65536),
     "TIM2 prescaler does not fit into 16 bits");
 
-_Static_assert(
+FSM_STATIC_ASSERT(
     (FSM_PORT_TIME_SOURCE_HZ % FSM_TICK_FREQ_HZ) == UINT32_C(0),
     "1 MHz time source must be an integer multiple of FSM_TICK_FREQ_HZ");
 
-_Static_assert(
+FSM_STATIC_ASSERT(
     FSM_TICK_FREQ_HZ <= FSM_PORT_TIME_SOURCE_HZ,
     "FSM_TICK_FREQ_HZ must not exceed 1 MHz");
 
@@ -131,5 +135,9 @@ static inline void fsm_port_irq_restore(fsm_irq_state_t state)
         : "memory"
     );
 }
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* FSM_PORT_H_ */
