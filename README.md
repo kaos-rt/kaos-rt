@@ -39,9 +39,11 @@ behavior that is easy to analyze.
 5. Register your state machine callbacks with `set_fsm()`.
 6. Call `main_fsm()` from `main()`.
 
-Example projects are available in
-[`example/stm32f407-black-board/`](example/stm32f407-black-board/) and
-[`example/posix/`](example/posix/).
+### Examples
+
+- [STM32F407 demo](https://github.com/kaos-rt/kaos-rt-demo-stm32f407) — STM32CubeMX, HAL, and VS Code. Periodic uptime output over RTT or USART1 with DMA.
+- [CH32V203C8T6 demo](https://github.com/kaos-rt/kaos-rt-demo-ch32v203c8) — MounRiver Studio 2. Periodic uptime output over SDI or USART1 with DMA.
+- [POSIX](example/posix/) — example for running on a PC.
 
 ## Repository Layout
 

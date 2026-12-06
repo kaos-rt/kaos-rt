@@ -39,9 +39,11 @@ KAOS-RT не заменяет вытесняющую RTOS. Он предназн
 5. Зарегистрируйте функции автоматов через `set_fsm()`.
 6. Вызовите `main_fsm()` из `main()`.
 
-Примеры проектов находятся в
-[`example/stm32f407-black-board/`](example/stm32f407-black-board/) и
-[`example/posix/`](example/posix/).
+### Примеры
+
+- [Демо для STM32F407](https://github.com/kaos-rt/kaos-rt-demo-stm32f407) — STM32CubeMX, HAL и VS Code. Периодический вывод uptime через RTT или USART1 с DMA.
+- [Демо для CH32V203C8T6](https://github.com/kaos-rt/kaos-rt-demo-ch32v203c8) — MounRiver Studio 2. Периодический вывод uptime через SDI или USART1 с DMA.
+- [POSIX](example/posix/) — пример для запуска на ПК.
 
 ## Структура
 
