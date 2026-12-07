@@ -46,7 +46,7 @@ behavior that is easy to analyze.
 
 - [STM32F407 demo](https://github.com/kaos-rt/kaos-rt-demo-stm32f407) — STM32CubeMX, HAL, and VS Code. Periodic uptime output over RTT or USART1 with DMA.
 - [CH32V203C8T6 demo](https://github.com/kaos-rt/kaos-rt-demo-ch32v203c8) — MounRiver Studio 2. Periodic uptime output over SDI or USART1 with DMA.
-- [POSIX](example/posix/) — example for running on a PC.
+- [Docking (POSIX)](example/posix/README.md) — terminal game with two state machines and two timers.
 
 ## Repository Layout
 

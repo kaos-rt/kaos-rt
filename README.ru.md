@@ -46,7 +46,7 @@ KAOS-RT не заменяет вытесняющую RTOS. Он предназн
 
 - [Демо для STM32F407](https://github.com/kaos-rt/kaos-rt-demo-stm32f407) — STM32CubeMX, HAL и VS Code. Периодический вывод uptime через RTT или USART1 с DMA.
 - [Демо для CH32V203C8T6](https://github.com/kaos-rt/kaos-rt-demo-ch32v203c8) — MounRiver Studio 2. Периодический вывод uptime через SDI или USART1 с DMA.
-- [POSIX](example/posix/README.ru.md) — пример для запуска на ПК.
+- [Стыковка (POSIX)](example/posix/README.ru.md) — терминальная игра с двумя автоматами и двумя таймерами.
 
 ## Структура
 

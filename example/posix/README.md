@@ -7,6 +7,17 @@ Pilot a capsule to the station. Each press of **Space** reduces speed by
 docking window is open. The station starts closed and switches between open
 and closed every four seconds.
 
+```text
+Docking
+
+------------------------->-------[ STATION ]
+Distance: 8.00 m | Speed: 2 m/s | Fuel: 2
+Docking window: OPEN (4 s until closing)
+
+Space: brake   R: restart   Q: quit
+Dock at 2 m/s or less while the window is open.
+```
+
 ## Build and run
 
 Run these commands from the repository root in a terminal.

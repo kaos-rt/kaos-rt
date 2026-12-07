@@ -7,6 +7,17 @@
 не выше 2 м/с, пока окно стыковки открыто. В начале окно закрыто.
 Станция открывает и закрывает его каждые четыре секунды.
 
+```text
+Docking
+
+------------------------->-------[ STATION ]
+Distance: 8.00 m | Speed: 2 m/s | Fuel: 2
+Docking window: OPEN (4 s until closing)
+
+Space: brake   R: restart   Q: quit
+Dock at 2 m/s or less while the window is open.
+```
+
 ## Сборка и запуск
 
 Выполните команды из корня репозитория в терминале.
