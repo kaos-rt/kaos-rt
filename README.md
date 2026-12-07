@@ -54,6 +54,7 @@ behavior that is easy to analyze.
 |---|---|
 | `fsm.c`, `fsm.h` | Kernel and public API. |
 | `fsm_config.h` | Kernel build configuration. |
+| [`modules/`](modules/README.md) | Optional modules. |
 | `example/posix/` | POSIX port and runnable example for a PC. |
 | `docs/` | Kernel contract and porting guide. |
 
