@@ -28,7 +28,7 @@ behavior that is easy to analyze.
 - **Events.** Each state machine supports up to 32 event types. Repeated posts of the same pending event coalesce. `append_event()` can be called from an interrupt handler.
 - **Timers.** One-shot and periodic timers post an event mask when they expire.
 - **Dispatcher.** State machines are serviced in ascending ID order.
-- **Ports.** [STM32F407](port/stm32f407/README.md), CH32V20x, CH32V30x, and POSIX.
+- **Platform interface.** The kernel includes a [POSIX port](example/posix/README.md#posix-port). The hardware demos provide their own ports.
 
 ## Getting Started
 
@@ -51,8 +51,7 @@ behavior that is easy to analyze.
 |---|---|
 | `fsm.c`, `fsm.h` | Kernel and public API. |
 | `fsm_config.h` | Kernel build configuration. |
-| `port/` | Platform port implementations. |
-| `example/` | Minimal runnable projects. |
+| `example/posix/` | POSIX port and runnable example for a PC. |
 | `docs/` | Kernel contract and porting guide. |
 
 ## Documentation

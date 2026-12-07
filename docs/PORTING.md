@@ -8,9 +8,10 @@ ports.
 
 ## Port Files and Interface
 
-Place the port in `port/<mcu_family>/`. A minimal port provides `fsm_port.h`.
-Add `fsm_port.c` in the same directory if the implementation needs code with
-external linkage.
+Keep the port in the application or in a separate port repository. A minimal
+port provides `fsm_port.h`. Add `fsm_port.c` if the implementation needs code
+with external linkage. The kernel repository includes the [POSIX port](../example/posix/README.md#posix-port)
+as a reference.
 
 The port header defines:
 
@@ -71,12 +72,8 @@ respect to the dispatcher's capture of the pending event mask. If polling the
 mask without a lock is unsafe on the platform, set
 `FSM_PORT_EVENT_POLL_REQUIRES_IRQ_LOCK` to `1`.
 
-The CH32V20x and CH32V30x ports select `FSM_PORT_ATOMIC_EVENTS=1` when
-the target has the full RISC-V A extension, or when GCC 15 or later targets
-Zaamo without the full A extension. GCC's general lock-free check covers
-compare-exchange as well. The Zaamo case relies on native instructions for
-the narrower set of aligned 32-bit operations used by the event mask.
-A port may select this option when those operations use native instructions
+A port may select `FSM_PORT_ATOMIC_EVENTS=1` when the required aligned
+32-bit atomic operations use native instructions
 without software retries or library calls on aligned words in normal RAM.
 Use `FSM_PORT_ATOMIC_EVENTS=0` to select the IRQ-masked implementation. Posting and capturing use
 release/acquire ordering. In the atomic mode, profiling increments the
