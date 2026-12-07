@@ -4,6 +4,9 @@
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 ![Language: ISO C17](https://img.shields.io/badge/language-ISO%20C17-informational.svg)
+![C++ API: C++17](https://img.shields.io/badge/C%2B%2B%20API-C%2B%2B17-2563eb)
+[![MCU demos: Arm and RISC-V](https://img.shields.io/badge/MCU%20demos-Arm%20%26%20RISC--V-0f766e)](#примеры)
+[![Run locally: POSIX](https://img.shields.io/badge/Run%20locally-POSIX-6366f1)](example/posix/README.ru.md)
 
 KAOS-RT — компактное кооперативное ядро для одноядерных 32-разрядных
 микроконтроллеров. Оно помогает строить прикладное ПО как набор конечных
@@ -60,10 +63,8 @@ KAOS-RT не заменяет вытесняющую RTOS. Он предназн
 - [Перенос на новую платформу](docs/PORTING.ru.md)
 - [Правила вклада](CONTRIBUTING.ru.md)
 
-## Статус
-
-Техническая предварительная версия. Интегратор отвечает за проверку KAOS-RT в
-целевом изделии и за соответствие требованиям своего проекта.
+Интегратор отвечает за проверку KAOS-RT в целевом изделии и за соответствие
+требованиям своего проекта.
 
 ## Лицензия
 

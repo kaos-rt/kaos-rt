@@ -4,6 +4,9 @@
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 ![Language: ISO C17](https://img.shields.io/badge/language-ISO%20C17-informational.svg)
+![C++ API: C++17](https://img.shields.io/badge/C%2B%2B%20API-C%2B%2B17-2563eb)
+[![MCU demos: Arm and RISC-V](https://img.shields.io/badge/MCU%20demos-Arm%20%26%20RISC--V-0f766e)](#examples)
+[![Run locally: POSIX](https://img.shields.io/badge/Run%20locally-POSIX-6366f1)](example/posix/)
 
 KAOS-RT is a lightweight cooperative kernel for single-core 32-bit
 microcontrollers. It lets you build firmware as a set of finite state machines.
@@ -60,9 +63,7 @@ behavior that is easy to analyze.
 - [Porting guide](docs/PORTING.md)
 - [Contributing guide](CONTRIBUTING.md)
 
-## Status
-
-KAOS-RT is a technical preview. Integrators are responsible for validating
+Integrators are responsible for validating
 KAOS-RT in the target product and meeting their project's requirements.
 
 ## License
