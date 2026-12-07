@@ -1,33 +1,50 @@
-# Пример контракта KAOS-RT для POSIX
+# Docking — a KAOS-RT POSIX example
 
-Этот пример исполняемо показывает ключевые правила из
-[контракта ядра](../../docs/KAOS-RT-CONTRACT.ru.md). Программа работает
-непрерывно; для остановки используйте `Ctrl-C`.
+**English** · [Русский](README.ru.md)
 
-| Требование | Демонстрация |
-| --- | --- |
-| `KAOS-SRS-001` | В `fsm_instance.h` статически определены два автомата; `start_fsm()` вызывается до их регистрации. |
-| `KAOS-SRS-002` | `controller_fsm()` и `one_shot_fsm()` выполняют только короткие действия над состоянием. Ожидание и печать вынесены в поток `reporter()`. |
-| `KAOS-SRS-003` | Поток `event_source()` моделирует внешний источник: он вызывает только `append_event()`. Три одинаковых события, поставленные до запуска диспетчера, объединяются в один вызов обработки. |
-| `KAOS-SRS-004` | `one_shot_fsm()` после однократного события удаляет собственный слот через `remove_fsm()`. |
-| `KAOS-SRS-005` | Периодический таймер обслуживает `FSM_CONTROLLER`; одноразовый таймер запускает и завершает `FSM_ONE_SHOT`. |
-| `KAOS-SRS-006` | CMake подключает POSIX-порт, в котором логическое время основано на `CLOCK_MONOTONIC`, а критическая секция — на POSIX-мьютексе. |
+Pilot a capsule to the station. Each press of **Space** reduces speed by
+1 m/s and uses one unit of fuel. Reach the station at 2 m/s or less while the
+docking window is open. The station starts closed and switches between open
+and closed every four seconds.
 
-Периодический таймер каждые 100 мс увеличивает `steps`. Одноразовый таймер на
-250 мс устанавливает `one_shot=1`; затем соответствующий автомат удаляется.
-После события от внешнего потока `wakeups` становится равным двум.
-Строка в консоли показывает наблюдаемое состояние, например:
+## Build and run
 
-```text
-steps=10 wakeups=2 one_shot=1
-```
-
-## Сборка
+Run these commands from the repository root in a terminal.
 
 ```sh
-cmake -S . -B build
-cmake --build build
-./build/kaos_posix_example
+cmake -S example/posix -B build/posix
+cmake --build build/posix
+./build/posix/kaos_posix_example
 ```
 
-Требуются CMake, компилятор с поддержкой C17 и POSIX-потоки.
+Press **Space** to brake, **R** to restart the capsule or **Q** to quit. Watch the
+station countdown while you play. Press **R** and the countdown keeps going.
+
+## How it works
+
+- The capsule advances every 250 ms. At the station, if its speed is low enough,
+  it sends `DOCK_REQUEST` and waits for the reply.
+- The station counts down on its own one-second timer. It replies with
+  `DOCK_ACCEPTED` or `DOCK_DENIED` according to its window. If the window changes
+  on the same pass as the request, the station uses the new state.
+
+`fsm_loop_service()` redraws only when the screen changes and waits for a key
+with `poll()` for up to 50 ms. Each key can wake it immediately. The KAOS-RT
+dispatcher runs both timers and state machines in the same thread.
+
+## POSIX port
+
+Use this port to develop application logic and integrate KAOS-RT with other
+POSIX code on a host computer.
+
+The port reads `CLOCK_MONOTONIC` and calculates logical ticks at
+`FSM_TICK_FREQ_HZ`. `port_uptime_usec()` returns the microseconds elapsed
+since `fsm_port_time_init()`. Critical sections use `pthread_mutex_t`.
+
+A producer thread can model a peripheral interrupt when reusing the port. `append_event()` is the
+only KAOS-RT API it may call. Keep KAOS-RT API calls out of POSIX signal
+handlers because taking a mutex is unsafe in an asynchronous signal handler.
+
+To reuse the port, add `fsm_port.c` to your build and put `example/posix/`
+after your application's include directory in the header search path. The
+port requires POSIX.1-2008 and the `pthread` library.

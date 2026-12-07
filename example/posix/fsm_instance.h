@@ -1,20 +1,28 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * State machine and event IDs for the POSIX docking game.
+ */
+
 #ifndef FSM_INSTANCE_H_
 #define FSM_INSTANCE_H_
 
-#include <stdint.h>
-
 typedef enum
 {
-    FSM_CONTROLLER = 0,
-    FSM_ONE_SHOT,
+    FSM_DOCKING,
+    FSM_STATION,
     FSM_LAST
 } fsm_id_t;
 
 typedef enum
 {
-    FSM_CONTROLLER_STEP = 0,
-    FSM_CONTROLLER_WAKEUP,
-    FSM_ONE_SHOT_EXPIRED,
+    DOCKING_BRAKE,
+    DOCKING_RESTART,
+    DOCKING_TICK,
+    STATION_TICK,
+    DOCK_REQUEST,
+    DOCK_ACCEPTED,
+    DOCK_DENIED,
     FSM_EVENT_COUNT
 } fsm_event_t;
 
