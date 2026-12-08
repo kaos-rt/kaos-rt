@@ -682,15 +682,18 @@ void main_fsm(void)
 #endif
                 state = fsm_table[i].callback(fsm_table[i].state, events);
 
-                /* A callback may remove itself; final cleanup follows its return. */
+                /* Keep the reset state after self-removal and clear any pending events. */
                 if (fsm_table[i].callback == null_fsm)
                 {
-                    fsm_irq_state_t irq_state = fsm_port_irq_save();
+#if (FSM_PORT_ATOMIC_EVENTS == 0)
+                    const fsm_irq_state_t irq_state = fsm_port_irq_save();
+#endif
 
-                    fsm_table[i].state = UINT32_C(0);
                     clear_fsm_events(i);
 
+#if (FSM_PORT_ATOMIC_EVENTS == 0)
                     fsm_port_irq_restore(irq_state);
+#endif
                 }
                 else
                 {
