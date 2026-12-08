@@ -13,7 +13,6 @@ semantics, first describe the proposed use case in an issue discussion.
 ## What to Submit
 
 - A fix with a reproducible description of the problem.
-- A new port for a specific microcontroller or family.
 - A minimal example of a practical use case.
 - A documentation clarification that removes ambiguity.
 - A small kernel improvement with a clear rationale and a way to verify it.
@@ -32,10 +31,12 @@ A state machine callback and `fsm_loop_service()` each perform a bounded step
 of work. Changes to the public API require a corresponding contract update and
 a suitable example.
 
-## New or Updated Ports
+## New or Updated Hardware Ports
 
-Place the port in `port/<mcu_family>/`. Include the following in the port's
-README or the pull request description:
+Hardware ports live in separate demo repositories. Submit port changes in the
+demo repository for the target platform. [List of examples](README.md#examples)
+
+Describe the port in the demo README or the pull request description.
 
 - The exact microcontroller model or supported family.
 - The compiler and any required language extensions.
