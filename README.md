@@ -54,6 +54,7 @@ behavior that is easy to analyze.
 |---|---|
 | `fsm.c`, `fsm.h` | Kernel and public API. |
 | `fsm_config.h` | Kernel build configuration. |
+| [`udiv.c`](udiv.c), [`udiv.h`](udiv.h) | Optional unsigned 64/16 and 64/32 division with remainder. |
 | [`modules/`](modules/README.md) | Optional modules. |
 | `example/posix/` | POSIX port and runnable example for a PC. |
 | `docs/` | Kernel contract and porting guide. |

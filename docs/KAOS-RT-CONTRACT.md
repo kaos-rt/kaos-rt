@@ -167,6 +167,18 @@ contexts, the continuous operating limit, and the conditions for a consistent
 read of the hardware counter. See the port's documentation for hardware-specific
 limits.
 
+The optional functions `divmod_u64_u16(n, d)` and `divmod_u64_u32(n, d)` in
+[`udiv.h`](../udiv.h) accept any `uint64_t` dividend. Before narrowing the
+divisor, the caller must check that it is in `1..UINT16_MAX` or
+`1..UINT32_MAX`, respectively. Division by zero is outside the contract.
+
+Both return a `udiv_result_t` with the integer quotient rounded down
+(`uint64_t quotient`) and the remainder (`uint32_t remainder`).
+For every valid input, `n = quotient × d + remainder` and `0 <= remainder < d`.
+The functions require no initialization, kernel configuration or shared state.
+Main code and interrupt handlers may call them concurrently. The port must
+provide a consistent counter snapshot.
+
 With profiling disabled, the kernel contains no profiling fields or
 measurement calls. Argument validation and state protection remain active.
 

@@ -61,6 +61,46 @@ than one full hardware counter period. The physical uptime scale is independent 
 logical time and uptime share a source, the conversion must preserve
 monotonicity and `fsm_time_t` wraparound arithmetic.
 
+### Converting a 64-bit counter
+
+On 32-bit targets, [`udiv.c`](../udiv.c) can save Flash by avoiding runtime
+helpers for 64-bit division. Compile it as C17 and include [`udiv.h`](../udiv.h)
+only if the port needs it. The header also supports C++17.
+
+Use `divmod_u64_u16()` for divisors in `1..UINT16_MAX` and `divmod_u64_u32()`
+for divisors in `1..UINT32_MAX`. Check the range before narrowing the divisor.
+
+For a 96 MHz counter and a 100 kHz logical clock, take one consistent
+`uint64_t` snapshot named `counter`.
+
+```c
+const uint32_t logical_ticks = (uint32_t)divmod_u64_u16(counter, 960U).quotient;
+const uint64_t uptime_us = divmod_u64_u16(counter, 96U).quotient;
+const udiv_result_t elapsed = divmod_u64_u32(counter, 96000000U);
+const uint64_t uptime_s = elapsed.quotient;
+const uint32_t subsecond_counts = elapsed.remainder;
+```
+
+`logical_ticks` wraps modulo 2³². If only whole seconds are needed, use
+`divmod_u64_u16(counter >> 11, 46875U).quotient` to keep just the 64/16
+function. Since `96000000 = 2048 × 46875`, the quotient is unchanged.
+The remainder then refers to the shifted counter.
+
+For a configurable tick rate, replace `960U` with `COUNTS_PER_TICK`. Check
+the ratio before narrowing it. Here `COUNTER_HZ` is the board's counter frequency.
+
+```c
+#define COUNTS_PER_TICK (COUNTER_HZ / FSM_TICK_FREQ_HZ)
+
+_Static_assert((FSM_TICK_FREQ_HZ > 0U) &&
+               ((COUNTER_HZ % FSM_TICK_FREQ_HZ) == 0U) &&
+               (COUNTS_PER_TICK >= 1U) && (COUNTS_PER_TICK <= UINT16_MAX),
+               "Counts per tick must be an integer in 1..65535");
+```
+
+Both functions round down. Use `fsm_duration_from_units()` for durations. It rounds up,
+checks for overflow and accepts a 32-bit divisor such as `1000000U` for microseconds.
+
 ## Critical Section
 
 `fsm_port_irq_save()` saves the interrupt enable state and enters a critical
