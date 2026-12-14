@@ -574,6 +574,16 @@ fsm_timer_id_t add_periodical_timer(fsm_id_t fsm, fsm_duration_t period, fsm_eve
     return add_timer_internal(fsm, period, period, events);
 }
 
+fsm_timer_id_t add_periodical_timer_after(fsm_id_t fsm, fsm_duration_t delay, fsm_duration_t period, fsm_events_t events)
+{
+    if (period.ticks == UINT32_C(0))
+    {
+        return FSM_TIMER_INVALID_ID;
+    }
+
+    return add_timer_internal(fsm, delay, period, events);
+}
+
 static inline void clear_timer_slot(uint32_t slot)
 {
     reset_timer_slot(slot);

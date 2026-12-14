@@ -285,9 +285,11 @@ fsm_status_t append_event(fsm_id_t fsm, fsm_event_t event);
 fsm_status_t remove_event(fsm_id_t fsm, fsm_event_t event);
 fsm_status_t remove_events(fsm_id_t fsm);
 
-/* Timer API. The target FSM precedes the duration and event mask. */
+/* Timer API. All delays and periods must be positive. */
 fsm_timer_id_t add_timer(fsm_id_t fsm, fsm_duration_t delay, fsm_events_t events);
 fsm_timer_id_t add_periodical_timer(fsm_id_t fsm, fsm_duration_t period, fsm_events_t events);
+/* First expiry after delay from this call, then every period from that deadline. */
+fsm_timer_id_t add_periodical_timer_after(fsm_id_t fsm, fsm_duration_t delay, fsm_duration_t period, fsm_events_t events);
 fsm_timer_result_t remove_timer(fsm_timer_id_t timer_id);
 void remove_timers(fsm_id_t fsm);
 
