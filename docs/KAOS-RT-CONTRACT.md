@@ -88,9 +88,34 @@ A callback must not call `set_fsm()` for its own slot. Another state machine or
 
 ## KAOS-SRS-005 — Timers
 
-A timer belongs to a state machine and posts its configured event mask on
-expiry. A one-shot timer releases its slot on expiry. A periodic timer maintains
-its phase. Multiple missed periods coalesce into one pending event notification.
+A timer belongs to a state machine. The dispatcher checks deadlines after
+`fsm_loop_service()` and before calling state machines. When it processes an
+expiry, it posts the configured event mask and releases the slot of a one-shot
+timer. Until then, the timer can still be cancelled even if its deadline has
+passed.
+
+Rearming a one-shot timer from a callback is not equivalent to using a periodic
+timer. Each call to `add_timer()` measures the delay from the current logical
+tick. With the same delay, rearming one tick after the scheduled expiry shifts
+the next expiry by one tick. These shifts accumulate.
+
+`add_periodical_timer_after(fsm, delay, period, events)` sets the first
+deadline `delay` ticks after the time sampled during this call. Both durations
+must be positive. The initial delay may be shorter than, equal to, or longer
+than the period. `add_periodical_timer(fsm, period, events)` uses the period
+as the initial delay.
+
+For a start tick `t`, periodic deadlines are `t + delay + k × period` for
+`k = 0, 1, 2, …`, modulo 2³². A late pass posts the mask once and advances
+to the first scheduled deadline strictly after the sample. For example, with
+a delay of 3 ticks and a period of 10 ticks, a first check at tick 25 after
+creation posts once and leaves the next deadline at tick 33.
+
+Each call samples time independently. Equal delays do not guarantee equal
+deadlines. Staggering the first deadlines of timers with the same period can
+reduce peak load. If a pass covers both deadlines, it processes both groups.
+If both post the same bit to the same state machine, the callback sees it
+once, even if neither timer missed a period.
 
 For public functions that operate on a state machine, the state machine ID is
 the first argument, followed by the operation parameters and events.
@@ -98,13 +123,17 @@ the first argument, followed by the operation parameters and events.
 types are incompatible in C. A timer accepts only an `fsm_duration_t`, which
 can be obtained from `fsm_duration_from_*()` or constructed explicitly.
 
-Timer creation requires a registered state machine, a nonzero delay, and a
-valid, nonempty event mask. It returns `FSM_TIMER_INVALID_ID` for an invalid
-state machine ID, an unregistered state machine, a zero delay, an empty or
-invalid event mask, an overflow in the internal deadline calculation, or lack
-of an available slot. Unavailable slots include occupied and permanently
-exhausted slots. The public API reports all these failures with the same
-result. `FSM_TIMER_COUNT` sets the number of slots at compile time.
+Timer creation requires a registered state machine, a valid nonempty event
+mask, a positive initial delay and, for periodic timers, a positive period.
+Invalid arguments, an initial delay exceeding the allowed range, or a pool
+with no reusable slot return `FSM_TIMER_INVALID_ID`. `FSM_TIMER_COUNT` sets
+the pool size from 1 to 256 at compile time.
+
+The initial delay plus the ticks elapsed since the dispatcher's last time sample
+must not exceed `UINT32_MAX`. The initial sample is taken in `start_fsm()`.
+With `add_periodical_timer_after()`, the period independently ranges from
+1 to `UINT32_MAX` ticks. The deadline wraps modulo 2³² and may fall on tick zero.
+
 `fsm_timer_id_t` is a distinct handle type. Keep it separate from integers,
 timestamps, and durations. Check the result of timer creation with
 `fsm_timer_is_valid()`. A stale handle must never be used to control a new
@@ -118,16 +147,21 @@ again invalidates all previously issued handles and preserves the slots'
 generations and exhaustion status. Discard all previously issued handles after a
 program restart, a hardware reset, or loss of kernel state.
 
-A one-shot timer's handle becomes stale on expiry. `remove_timer()` returns
-`FSM_TIMER_REMOVED` only for a matching active timer. An invalid or stale
-handle, including a handle for a timer that was already removed or has already
-expired, yields `FSM_TIMER_NOT_FOUND`. Removal prevents future expirations.
+Processing an expiry invalidates a one-shot timer's handle. A periodic timer
+keeps its handle across expirations. `remove_timer()` returns `FSM_TIMER_REMOVED`
+only for a matching active timer. An invalid or stale handle yields
+`FSM_TIMER_NOT_FOUND`. Removal prevents future expirations.
 Events already posted to the state machine remain pending.
 
-Timer creation checks at most `FSM_TIMER_COUNT` slots. `remove_timer()`
-accesses one slot. `remove_timers()` and timer servicing perform at most
-`FSM_TIMER_COUNT` iterations per call or pass. Retired slots remain part of the
-allocator's bounded scan.
+For `N = FSM_TIMER_COUNT`, a free-slot search examines at most `ceil(N / 32)`
+bitmap words. `remove_timer()` checks at most one slot. `remove_timers()` scans up to
+`N` slots.
+
+The dispatcher skips the timer table until the next scheduled check. At that
+check it scans `N` slots and determines the next deadline. Adding a timer
+can bring the check forward. Cancelling the earliest timer can cause one
+extra scan at its former deadline. When bounding latency, include a full scan
+and the cost of processing all timers that can expire in one pass.
 
 The logical tick sets timer resolution. Tick quantization can result in expiry
 up to one tick earlier than the requested physical interval. If a minimum
@@ -135,15 +169,14 @@ interval is required, add a quantization margin or use a hardware deadline.
 The upper bound on handling latency depends separately on callbacks,
 interrupts, and how often the dispatcher runs a pass.
 
-If a state machine depends on a timer, check the result of `add_timer()` or
-`add_periodical_timer()` with `fsm_timer_is_valid()` and handle failure. If
-failure is acceptable, you may explicitly discard the result and should explain
-why next to the call.
+If a state machine depends on a timer, check the returned handle with
+`fsm_timer_is_valid()` and handle failure. If failure is acceptable, you may
+explicitly discard the result and should explain why next to the call.
 
 Use `fsm_time_elapsed()` to compute the difference between two timestamps.
-It handles one wrap of the 32-bit counter. The time between the timestamps must
-be less than one full counter period, since a full wrap produces the same
-difference as a zero interval.
+The elapsed time must be less than 2³² ticks. This limit also applies between
+consecutive dispatcher samples, starting with the sample in `start_fsm()`.
+A full counter period is indistinguishable from a zero interval.
 
 ## KAOS-SRS-006 — Port and Configuration
 
