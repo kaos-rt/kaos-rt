@@ -44,19 +44,25 @@ typedef struct
 
 typedef struct
 {
-    /* A zero delta denotes a free timer slot; active timers always have delta > 0. */
-    fsm_duration_t delta;
+    fsm_time_t due;
     fsm_duration_t period;
+    /* An empty mask marks an inactive slot, including retired slots. */
     fsm_events_t events;
     fsm_id_t fsm;
     uint32_t generation_low;
     uint16_t generation_high;
 } fsm_timer_t;
 
+#define FSM_TIMER_WORDS (((FSM_TIMER_COUNT) + 31U) / 32U)
+
 /* All mutable kernel state remains private to this translation unit. */
 static FSM_PORT_EVENT_TABLE_ATTR fsm_ev_t fsm_table[FSM_LAST];
 static fsm_timer_t fsm_time_table[FSM_TIMER_COUNT];
+/* One bit per reusable slot. Retired slots and unused high bits stay clear. */
+static uint32_t fsm_timer_free[FSM_TIMER_WORDS];
 static fsm_time_t fsm_last_time;
+/* Lower bound on the time from fsm_last_time to the next expiry. */
+static fsm_duration_t fsm_timer_wait;
 static uint32_t fsm_timer_next_slot;
 
 #if (FSM_PROFILE_ENABLE != 0)
@@ -240,19 +246,34 @@ FSM_PORT_WEAK void fsm_loop_service(void)
 {
 }
 
+/* Release and restart preserve the generation, including its terminal value. */
+static void reset_timer_slot(uint32_t slot)
+{
+    fsm_timer_t *const timer = &fsm_time_table[slot];
+
+    timer->events = FSM_EVENTS_NONE;
+
+    if ((timer->generation_low != UINT32_MAX) || (timer->generation_high != UINT16_MAX))
+    {
+        fsm_timer_free[slot / 32U] |= UINT32_C(1) << (slot % 32U);
+    }
+}
+
 /* Kernel initialization and time accounting. */
 void start_fsm(void)
 {
     uint32_t i;
     fsm_irq_state_t irq_state;
 
-    /* Clear timers, but retain their reuse generations across restarts. */
+    /* Rebuild the free map from the generations retained across restarts. */
+    for (i = 0U; i < FSM_TIMER_WORDS; ++i)
+    {
+        fsm_timer_free[i] = 0U;
+    }
+
     for (i = UINT32_C(0); i < (uint32_t)FSM_TIMER_COUNT; ++i)
     {
-        fsm_time_table[i].delta.ticks = UINT32_C(0);
-        fsm_time_table[i].period.ticks = UINT32_C(0);
-        fsm_time_table[i].events = FSM_EVENTS_NONE;
-        fsm_time_table[i].fsm = FSM_INVALID_ID;
+        reset_timer_slot(i);
     }
 
     /* Serialize table/profile reset with concurrent append_event() calls. */
@@ -278,6 +299,7 @@ void start_fsm(void)
     /* Port initialization stays outside the bounded table critical section. */
     fsm_port_time_init();
     fsm_last_time = fsm_port_time_now();
+    fsm_timer_wait.ticks = UINT32_MAX;
     fsm_timer_next_slot = UINT32_C(0);
 
 #if (FSM_PROFILE_ENABLE != 0)
@@ -405,24 +427,6 @@ fsm_status_t fsm_profile_get_system(fsm_profile_system_t *profile)
 #endif
 
 /* Timer allocation and lifetime. */
-static inline fsm_timer_id_t fsm_timer_make_id(uint32_t slot, uint32_t generation_low, uint16_t generation_high)
-{
-    if ((slot >= (uint32_t)FSM_TIMER_COUNT)
-        || ((generation_low == UINT32_C(0)) && (generation_high == UINT16_C(0))))
-    {
-        return FSM_TIMER_INVALID_ID;
-    }
-
-    return (fsm_timer_id_t){ .generation_low = generation_low,
-                             .generation_high = generation_high,
-                             .slot = (uint16_t)slot };
-}
-
-static inline uint32_t fsm_timer_get_slot(fsm_timer_id_t id)
-{
-    return id.slot;
-}
-
 static inline uint32_t fsm_timer_generation_matches(const fsm_timer_t timer[static 1], fsm_timer_id_t id)
 {
     return (uint32_t)((timer->generation_low == id.generation_low)
@@ -456,12 +460,49 @@ static uint32_t next_timer_generation(const fsm_timer_t timer[static 1], uint32_
     return UINT32_C(1);
 }
 
+static uint32_t find_free_timer_slot(void)
+{
+    const uint32_t first = fsm_timer_next_slot / 32U;
+    const uint32_t first_bits = fsm_timer_free[first];
+    uint32_t word = first;
+    uint32_t bits = first_bits & (UINT32_MAX << (fsm_timer_next_slot % 32U));
+
+    /* Preserve round-robin order. On wrap, include the skipped low bits. */
+    while (bits == 0U)
+    {
+        ++word;
+        if (word == FSM_TIMER_WORDS)
+        {
+            word = 0U;
+        }
+        if (word == first)
+        {
+            bits = first_bits;
+            break;
+        }
+        bits = fsm_timer_free[word];
+    }
+
+    if (bits == 0U)
+    {
+        return FSM_TIMER_COUNT;
+    }
+
+    /* Locate the lowest set bit in five steps without a lookup table. */
+    uint32_t slot = word * 32U;
+    for (uint32_t step = 16U; step != 0U; step >>= 1U)
+    {
+        if ((bits & ((UINT32_C(1) << step) - 1U)) == 0U)
+        {
+            bits >>= step;
+            slot += step;
+        }
+    }
+    return slot;
+}
+
 static fsm_timer_id_t add_timer_internal(fsm_id_t fsm, fsm_duration_t delay, fsm_duration_t period, fsm_events_t events)
 {
-    fsm_duration_t elapsed_since_timer_service;
-    uint32_t i;
-    uint32_t probe;
-
     if ((valid_fsm(fsm) == UINT32_C(0)) || (delay.ticks == UINT32_C(0))
         || (fsm_events_is_empty(events) != UINT32_C(0)) || (fsm_events_are_valid(events) == UINT32_C(0)))
     {
@@ -473,66 +514,54 @@ static fsm_timer_id_t add_timer_internal(fsm_id_t fsm, fsm_duration_t delay, fsm
         return FSM_TIMER_INVALID_ID;
     }
 
-    /* A timer starts at this call, not at the preceding timer-service phase. */
-    elapsed_since_timer_service = fsm_time_elapsed(fsm_last_time, fsm_port_time_now());
-
-    if (delay.ticks > (UINT32_MAX - elapsed_since_timer_service.ticks))
+    /* The deadline may wrap, but its distance from the last sample must fit. */
+    const fsm_time_t now = fsm_port_time_now();
+    const fsm_duration_t elapsed = fsm_time_elapsed(fsm_last_time, now);
+    if (delay.ticks > (UINT32_MAX - elapsed.ticks))
     {
         return FSM_TIMER_INVALID_ID;
     }
 
-    for (probe = UINT32_C(0); probe < (uint32_t)FSM_TIMER_COUNT; ++probe)
+    const uint32_t slot = find_free_timer_slot();
+    if (slot == FSM_TIMER_COUNT)
     {
-        /* Round-robin allocation prevents a permanently preferred free slot. */
-        i = fsm_timer_next_slot + probe;
-
-        if (i >= (uint32_t)FSM_TIMER_COUNT)
-        {
-            i -= (uint32_t)FSM_TIMER_COUNT;
-        }
-
-        if (fsm_time_table[i].delta.ticks == UINT32_C(0))
-        {
-            uint32_t generation_low;
-            uint16_t generation_high;
-
-            if (next_timer_generation(&fsm_time_table[i], &generation_low, &generation_high) == UINT32_C(0))
-            {
-                continue;
-            }
-
-            fsm_time_table[i].delta.ticks = delay.ticks + elapsed_since_timer_service.ticks;
-            fsm_time_table[i].period = period;
-            fsm_time_table[i].events = events;
-            fsm_time_table[i].fsm = fsm;
-            fsm_time_table[i].generation_low = generation_low;
-            fsm_time_table[i].generation_high = generation_high;
-
 #if (FSM_PROFILE_ENABLE != 0)
-            fsm_profile_system.active_timers += UINT32_C(1);
-
-            if (fsm_profile_system.active_timers > fsm_profile_system.peak_active_timers)
-            {
-                fsm_profile_system.peak_active_timers = fsm_profile_system.active_timers;
-            }
+        fsm_profile_system.timer_allocation_failures += UINT32_C(1);
 #endif
+        return FSM_TIMER_INVALID_ID;
+    }
 
-            fsm_timer_next_slot = i + UINT32_C(1);
+    fsm_timer_t *const timer = &fsm_time_table[slot];
+    fsm_timer_id_t id = { .slot = (uint16_t)slot };
+    if (next_timer_generation(timer, &id.generation_low, &id.generation_high) == 0U)
+    {
+        return FSM_TIMER_INVALID_ID;
+    }
 
-            if (fsm_timer_next_slot >= (uint32_t)FSM_TIMER_COUNT)
-            {
-                fsm_timer_next_slot = UINT32_C(0);
-            }
+    fsm_timer_free[slot / 32U] &= ~(UINT32_C(1) << (slot % 32U));
+    timer->due.ticks = now.ticks + delay.ticks;
+    timer->period = period;
+    timer->events = events;
+    timer->fsm = fsm;
+    timer->generation_low = id.generation_low;
+    timer->generation_high = id.generation_high;
 
-            return fsm_timer_make_id(i, generation_low, generation_high);
-        }
+    const uint32_t remaining = elapsed.ticks + delay.ticks;
+    if (remaining < fsm_timer_wait.ticks)
+    {
+        fsm_timer_wait.ticks = remaining;
     }
 
 #if (FSM_PROFILE_ENABLE != 0)
-    fsm_profile_system.timer_allocation_failures += UINT32_C(1);
+    ++fsm_profile_system.active_timers;
+    if (fsm_profile_system.active_timers > fsm_profile_system.peak_active_timers)
+    {
+        fsm_profile_system.peak_active_timers = fsm_profile_system.active_timers;
+    }
 #endif
 
-    return FSM_TIMER_INVALID_ID;
+    fsm_timer_next_slot = (slot + 1U == FSM_TIMER_COUNT) ? 0U : (slot + 1U);
+    return id;
 }
 
 fsm_timer_id_t add_timer(fsm_id_t fsm, fsm_duration_t delay, fsm_events_t events)
@@ -547,10 +576,7 @@ fsm_timer_id_t add_periodical_timer(fsm_id_t fsm, fsm_duration_t period, fsm_eve
 
 static inline void clear_timer_slot(uint32_t slot)
 {
-    fsm_time_table[slot].delta.ticks = UINT32_C(0);
-    fsm_time_table[slot].period.ticks = UINT32_C(0);
-    fsm_time_table[slot].events = FSM_EVENTS_NONE;
-    fsm_time_table[slot].fsm = FSM_INVALID_ID;
+    reset_timer_slot(slot);
 
 #if (FSM_PROFILE_ENABLE != 0)
     fsm_profile_system.active_timers -= UINT32_C(1);
@@ -566,9 +592,9 @@ fsm_timer_result_t remove_timer(fsm_timer_id_t timer_id)
         return FSM_TIMER_NOT_FOUND;
     }
 
-    slot = fsm_timer_get_slot(timer_id);
+    slot = timer_id.slot;
 
-    if ((fsm_time_table[slot].delta.ticks != UINT32_C(0))
+    if ((fsm_time_table[slot].events.mask != UINT32_C(0))
         && (fsm_timer_generation_matches(&fsm_time_table[slot], timer_id) != UINT32_C(0)))
     {
         clear_timer_slot(slot);
@@ -583,18 +609,74 @@ void remove_timers(fsm_id_t fsm)
 {
     uint32_t i;
 
-    if (valid_fsm(fsm) == UINT32_C(0))
+    if ((valid_fsm(fsm) == UINT32_C(0)) || (fsm_table[(uint32_t)fsm].callback == null_fsm))
     {
         return;
     }
 
     for (i = UINT32_C(0); i < (uint32_t)FSM_TIMER_COUNT; ++i)
     {
-        if ((fsm_time_table[i].delta.ticks != UINT32_C(0)) && (fsm_time_table[i].fsm == fsm))
+        if ((fsm_time_table[i].events.mask != UINT32_C(0)) && (fsm_time_table[i].fsm == fsm))
         {
             clear_timer_slot(i);
         }
     }
+}
+
+static void service_timers(fsm_duration_t elapsed)
+{
+    /* Cancelling the earliest timer may trigger one harmless early scan. */
+    if (elapsed.ticks < fsm_timer_wait.ticks)
+    {
+        fsm_timer_wait.ticks -= elapsed.ticks;
+        return;
+    }
+
+    const uint32_t now = fsm_last_time.ticks;
+    uint32_t nearest = UINT32_MAX;
+
+    for (uint32_t slot = 0U; slot < FSM_TIMER_COUNT; ++slot)
+    {
+        fsm_timer_t *const timer = &fsm_time_table[slot];
+        if (timer->events.mask == 0U)
+        {
+            continue;
+        }
+
+        /* A deadline falls in (previous, now] iff its unsigned age is below elapsed. */
+        uint32_t late = now - timer->due.ticks;
+        if (late < elapsed.ticks)
+        {
+            post_events(timer->fsm, timer->events);
+#if (FSM_PROFILE_ENABLE != 0)
+            ++fsm_profile_system.timer_expirations;
+#endif
+
+            if (timer->period.ticks == 0U)
+            {
+                clear_timer_slot(slot);
+                continue;
+            }
+
+            /* Keep the original phase even when several periods were missed. */
+            if (late >= timer->period.ticks)
+            {
+#if (FSM_PROFILE_ENABLE != 0)
+                fsm_profile_system.timer_missed_periods += late / timer->period.ticks;
+#endif
+                late %= timer->period.ticks;
+            }
+            timer->due.ticks = now + (timer->period.ticks - late);
+        }
+
+        const uint32_t until = timer->due.ticks - now;
+        if (until < nearest)
+        {
+            nearest = until;
+        }
+    }
+
+    fsm_timer_wait.ticks = nearest;
 }
 
 /* Dispatcher. One pass services the hook, timers, then FSMs in ascending ID order. */
@@ -618,44 +700,7 @@ void main_fsm(void)
 
         if (elapsed.ticks != UINT32_C(0))
         {
-            for (i = UINT32_C(0); i < (uint32_t)FSM_TIMER_COUNT; ++i)
-            {
-                if (fsm_time_table[i].delta.ticks != UINT32_C(0))
-                {
-                    if (elapsed.ticks >= fsm_time_table[i].delta.ticks)
-                    {
-                        fsm_id_t fsm = fsm_time_table[i].fsm;
-                        fsm_events_t events = fsm_time_table[i].events;
-
-                        if (fsm_time_table[i].period.ticks != UINT32_C(0))
-                        {
-                            /* Preserve periodic phase; missed expiries intentionally coalesce. */
-                            fsm_duration_t overshoot = { .ticks = elapsed.ticks - fsm_time_table[i].delta.ticks };
-                            fsm_duration_t phase = { .ticks = overshoot.ticks % fsm_time_table[i].period.ticks };
-
-#if (FSM_PROFILE_ENABLE != 0)
-                            fsm_profile_system.timer_missed_periods += overshoot.ticks / fsm_time_table[i].period.ticks;
-#endif
-
-                            fsm_time_table[i].delta.ticks = fsm_time_table[i].period.ticks - phase.ticks;
-                        }
-                        else
-                        {
-                            clear_timer_slot(i);
-                        }
-
-                        post_events(fsm, events);
-
-#if (FSM_PROFILE_ENABLE != 0)
-                        fsm_profile_system.timer_expirations += UINT32_C(1);
-#endif
-                    }
-                    else
-                    {
-                        fsm_time_table[i].delta.ticks -= elapsed.ticks;
-                    }
-                }
-            }
+            service_timers(elapsed);
         }
 
 #if (FSM_PROFILE_ENABLE != 0)
