@@ -13,9 +13,9 @@ compile time. The kernel uses static allocation throughout.
 
 The first call to `start_fsm()` must precede state machine registration, timer
 creation, and enabling event sources. Before that call, `set_fsm()` and
-`remove_fsm()` return `NULL`, and timer creation returns
-`FSM_TIMER_INVALID_ID`. Call `main_fsm()` after initialization from a single
-owner. Recursive calls are prohibited.
+`remove_fsm()` return `NULL`. Single-timer calls return `FSM_TIMER_INVALID_ID`
+and `add_periodical_timers()` returns `0`. Call `main_fsm()` after initialization
+from a single owner. Recursive calls are prohibited.
 
 Subsequent calls to `start_fsm()` are allowed only from the main context,
 outside the dispatcher, callbacks, and `fsm_loop_service()`. The call clears
@@ -111,7 +111,7 @@ to the first scheduled deadline strictly after the sample. For example, with
 a delay of 3 ticks and a period of 10 ticks, a first check at tick 25 after
 creation posts once and leaves the next deadline at tick 33.
 
-Each call samples time independently. Equal delays do not guarantee equal
+Separate calls sample time independently. Equal delays do not guarantee equal
 deadlines. Staggering the first deadlines of timers with the same period can
 reduce peak load. If a pass covers both deadlines, it processes both groups.
 If both post the same bit to the same state machine, the callback sees it
@@ -125,17 +125,18 @@ can be obtained from `fsm_duration_from_*()` or constructed explicitly.
 
 Timer creation requires a registered state machine, a valid nonempty event
 mask, a positive initial delay and, for periodic timers, a positive period.
-Invalid arguments, an initial delay exceeding the allowed range, or a pool
-with no reusable slot return `FSM_TIMER_INVALID_ID`. `FSM_TIMER_COUNT` sets
+A single-timer call returns `FSM_TIMER_INVALID_ID` for invalid arguments,
+an excessive initial delay or a pool with no reusable slot. `FSM_TIMER_COUNT` sets
 the pool size from 1 to 256 at compile time.
 
 The initial delay plus the ticks elapsed since the dispatcher's last time sample
 must not exceed `UINT32_MAX`. The initial sample is taken in `start_fsm()`.
-With `add_periodical_timer_after()`, the period independently ranges from
-1 to `UINT32_MAX` ticks. The deadline wraps modulo 2³² and may fall on tick zero.
+With `add_periodical_timer_after()` and `add_periodical_timers()`, the period
+independently ranges from 1 to `UINT32_MAX` ticks. The deadline wraps modulo
+2³² and may fall on tick zero.
 
 `fsm_timer_id_t` is a distinct handle type. Keep it separate from integers,
-timestamps, and durations. Check the result of timer creation with
+timestamps, and durations. Check the result of a single-timer call with
 `fsm_timer_is_valid()`. A stale handle must never be used to control a new
 timer. An eight-byte handle contains a 16-bit slot index and a 48-bit generation
 split across two integer fields. Generation zero is invalid. A structurally
@@ -169,14 +170,27 @@ interval is required, add a quantization margin or use a hardware deadline.
 The upper bound on handling latency depends separately on callbacks,
 interrupts, and how often the dispatcher runs a pass.
 
-If a state machine depends on a timer, check the returned handle with
-`fsm_timer_is_valid()` and handle failure. If failure is acceptable, you may
-explicitly discard the result and should explain why next to the call.
+If a state machine depends on a timer, check the result of the call and
+handle failure. If failure is acceptable, you may explicitly discard the
+result and should explain why next to the call.
 
 Use `fsm_time_elapsed()` to compute the difference between two timestamps.
 The elapsed time must be less than 2³² ticks. This limit also applies between
 consecutive dispatcher samples, starting with the sample in `start_fsm()`.
 A full counter period is indistinguishable from a zero interval.
+
+### Starting periodic timers together
+
+`add_periodical_timers()` creates independent periodic timers that share a
+common time reference. Each timer occupies one slot and has its own initial
+delay and period.
+
+A successful call creates all requested timers. On failure, the timer state
+and the output array of handles remain unchanged.
+
+The input array must remain unchanged until the call returns and must not
+overlap the output array. The kernel retains no pointers to either array
+after the call returns.
 
 ## KAOS-SRS-006 — Port and Configuration
 
@@ -229,6 +243,7 @@ sizes, clock configuration, failure handling, and validation on the target
 platform.
 
 Output pointers passed to the public API must point to an object of the
-required type and size. Passing `NULL` is an API error that returns
-`FSM_STATUS_NULL_ARGUMENT`. Compiler annotations provide early diagnostics
+required type and size. The optional `ids` array in `add_periodical_timers()`
+may be `NULL`. Functions returning `fsm_status_t` report `FSM_STATUS_NULL_ARGUMENT`
+when a required output pointer is `NULL`. Compiler annotations provide early diagnostics
 alongside the runtime check.
