@@ -501,27 +501,24 @@ static uint32_t find_free_timer_slot(void)
     return slot;
 }
 
-static fsm_timer_id_t add_timer_internal(fsm_id_t fsm, fsm_duration_t delay, fsm_duration_t period, fsm_events_t events)
+static inline uint32_t valid_timer_args(fsm_id_t fsm, fsm_duration_t delay, fsm_events_t events)
 {
     if ((valid_fsm(fsm) == UINT32_C(0)) || (delay.ticks == UINT32_C(0))
         || (fsm_events_is_empty(events) != UINT32_C(0)) || (fsm_events_are_valid(events) == UINT32_C(0)))
     {
-        return FSM_TIMER_INVALID_ID;
+        return 0U;
     }
 
     if ((fsm_table[(uint32_t)fsm].callback == NULL) || (fsm_table[(uint32_t)fsm].callback == null_fsm))
     {
-        return FSM_TIMER_INVALID_ID;
+        return 0U;
     }
 
-    /* The deadline may wrap, but its distance from the last sample must fit. */
-    const fsm_time_t now = fsm_port_time_now();
-    const fsm_duration_t elapsed = fsm_time_elapsed(fsm_last_time, now);
-    if (delay.ticks > (UINT32_MAX - elapsed.ticks))
-    {
-        return FSM_TIMER_INVALID_ID;
-    }
+    return 1U;
+}
 
+static inline fsm_timer_id_t allocate_timer(fsm_id_t fsm, fsm_duration_t period, fsm_events_t events, uint32_t remaining)
+{
     const uint32_t slot = find_free_timer_slot();
     if (slot == FSM_TIMER_COUNT)
     {
@@ -539,14 +536,13 @@ static fsm_timer_id_t add_timer_internal(fsm_id_t fsm, fsm_duration_t delay, fsm
     }
 
     fsm_timer_free[slot / 32U] &= ~(UINT32_C(1) << (slot % 32U));
-    timer->due.ticks = now.ticks + delay.ticks;
+    timer->due.ticks = fsm_last_time.ticks + remaining;
     timer->period = period;
     timer->events = events;
     timer->fsm = fsm;
     timer->generation_low = id.generation_low;
     timer->generation_high = id.generation_high;
 
-    const uint32_t remaining = elapsed.ticks + delay.ticks;
     if (remaining < fsm_timer_wait.ticks)
     {
         fsm_timer_wait.ticks = remaining;
@@ -562,6 +558,90 @@ static fsm_timer_id_t add_timer_internal(fsm_id_t fsm, fsm_duration_t delay, fsm
 
     fsm_timer_next_slot = (slot + 1U == FSM_TIMER_COUNT) ? 0U : (slot + 1U);
     return id;
+}
+
+static fsm_timer_id_t add_timer_internal(fsm_id_t fsm, fsm_duration_t delay, fsm_duration_t period, fsm_events_t events)
+{
+    if (valid_timer_args(fsm, delay, events) == 0U)
+    {
+        return FSM_TIMER_INVALID_ID;
+    }
+
+    /* The deadline may wrap, but its distance from the last sample must fit. */
+    const fsm_time_t now = fsm_port_time_now();
+    const fsm_duration_t elapsed = fsm_time_elapsed(fsm_last_time, now);
+    if (delay.ticks > (UINT32_MAX - elapsed.ticks))
+    {
+        return FSM_TIMER_INVALID_ID;
+    }
+
+    return allocate_timer(fsm, period, events, elapsed.ticks + delay.ticks);
+}
+
+static uint32_t has_free_timer_slots(uint32_t count)
+{
+    /* Only reusable slots have a set bit. Stop as soon as the group fits. */
+    uint32_t found = 0U;
+    for (uint32_t word = 0U; (word < FSM_TIMER_WORDS) && (found < count); ++word)
+    {
+        uint32_t bits = fsm_timer_free[word];
+        while ((bits != 0U) && (found < count))
+        {
+            bits &= bits - 1U;
+            ++found;
+        }
+    }
+    return (uint32_t)(found == count);
+}
+
+uint32_t add_periodical_timers(const fsm_periodical_timer_t *rows, uint32_t count, fsm_timer_id_t *ids)
+{
+    if ((rows == NULL) || (count == 0U) || (count > FSM_TIMER_COUNT))
+    {
+        return 0U;
+    }
+
+    uint32_t longest_delay = 0U;
+    for (uint32_t i = 0U; i < count; ++i)
+    {
+        const fsm_periodical_timer_t *row = &rows[i];
+        if ((row->period.ticks == 0U) || (valid_timer_args(row->fsm, row->delay, row->events) == 0U))
+        {
+            return 0U;
+        }
+        if (row->delay.ticks > longest_delay)
+        {
+            longest_delay = row->delay.ticks;
+        }
+    }
+
+    if (has_free_timer_slots(count) == 0U)
+    {
+#if (FSM_PROFILE_ENABLE != 0)
+        fsm_profile_system.timer_allocation_failures += UINT32_C(1);
+#endif
+        return 0U;
+    }
+
+    const fsm_time_t base = fsm_port_time_now();
+    const uint32_t elapsed = fsm_time_elapsed(fsm_last_time, base).ticks;
+    if (longest_delay > (UINT32_MAX - elapsed))
+    {
+        return 0U;
+    }
+
+    /* Only the main context can change the pool. Each checked row now has
+     * a reusable slot, even if an IRQ posts an event during allocation. */
+    for (uint32_t i = 0U; i < count; ++i)
+    {
+        const fsm_periodical_timer_t *row = &rows[i];
+        const fsm_timer_id_t id = allocate_timer(row->fsm, row->period, row->events, elapsed + row->delay.ticks);
+        if (ids != NULL)
+        {
+            ids[i] = id;
+        }
+    }
+    return 1U;
 }
 
 fsm_timer_id_t add_timer(fsm_id_t fsm, fsm_duration_t delay, fsm_events_t events)

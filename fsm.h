@@ -93,7 +93,7 @@ extern "C" {
 
 typedef uint32_t (*fsm_t)(uint32_t state, fsm_events_t events);
 
-/* Public operation status values: success is always zero. */
+/* Operations returning fsm_status_t use zero for success. */
 typedef enum
 {
     FSM_STATUS_OK = 0,
@@ -133,6 +133,15 @@ typedef struct
     uint32_t coalesced_event_posts;
 } fsm_profile_system_t;
 #endif
+
+/* One periodic timer. Both durations are in logical ticks. */
+typedef struct
+{
+    fsm_duration_t delay;
+    fsm_duration_t period;
+    fsm_id_t fsm;
+    fsm_events_t events;
+} fsm_periodical_timer_t;
 
 /* A timer ID contains its slot and a non-zero 48-bit reuse generation. */
 #ifdef __cplusplus
@@ -290,6 +299,10 @@ fsm_timer_id_t add_timer(fsm_id_t fsm, fsm_duration_t delay, fsm_events_t events
 fsm_timer_id_t add_periodical_timer(fsm_id_t fsm, fsm_duration_t period, fsm_events_t events);
 /* First expiry after delay from this call, then every period from that deadline. */
 fsm_timer_id_t add_periodical_timer_after(fsm_id_t fsm, fsm_duration_t delay, fsm_duration_t period, fsm_events_t events);
+/* One clock sample for all first delays. Returns 1 on success, 0 on failure.
+ * ids may be NULL or a separate array of count handles in row order.
+ * On failure no timers are created and ids is unchanged. */
+uint32_t add_periodical_timers(const fsm_periodical_timer_t *rows, uint32_t count, fsm_timer_id_t *ids);
 fsm_timer_result_t remove_timer(fsm_timer_id_t timer_id);
 void remove_timers(fsm_id_t fsm);
 
