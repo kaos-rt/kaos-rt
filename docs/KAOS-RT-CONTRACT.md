@@ -14,7 +14,7 @@ compile time. The kernel uses static allocation throughout.
 The first call to `start_fsm()` must precede state machine registration, timer
 creation, and enabling event sources. Before that call, `set_fsm()` and
 `remove_fsm()` return `NULL`. Single-timer calls return `FSM_TIMER_INVALID_ID`
-and `add_periodical_timers()` returns `0`. Call `main_fsm()` after initialization
+and `add_timers()` returns `0`. Call `main_fsm()` after initialization
 from a single owner. Recursive calls are prohibited.
 
 Subsequent calls to `start_fsm()` are allowed only from the main context,
@@ -131,7 +131,7 @@ the pool size from 1 to 256 at compile time.
 
 The initial delay plus the ticks elapsed since the dispatcher's last time sample
 must not exceed `UINT32_MAX`. The initial sample is taken in `start_fsm()`.
-With `add_periodical_timer_after()` and `add_periodical_timers()`, the period
+With `add_periodical_timer_after()` and periodic rows in `add_timers()`, the period
 independently ranges from 1 to `UINT32_MAX` ticks. The deadline wraps modulo
 2³² and may fall on tick zero.
 
@@ -179,18 +179,22 @@ The elapsed time must be less than 2³² ticks. This limit also applies between
 consecutive dispatcher samples, starting with the sample in `start_fsm()`.
 A full counter period is indistinguishable from a zero interval.
 
-### Starting periodic timers together
+### Starting timers together
 
-`add_periodical_timers()` creates independent periodic timers that share a
-common time reference. Each timer occupies one slot and has its own initial
-delay and period.
+`add_timers(rows, count, ids)` creates 1 to `FSM_TIMER_COUNT` independent
+timers, one slot per row. All delays start at the same clock reading inside
+the call. The group may contain both one-shot and periodic timers.
 
-A successful call creates all requested timers. On failure, the timer state
-and the output array of handles remain unchanged.
+Each `fsm_timer_spec_t` row requires a positive `delay`. The period must be
+zero for `FSM_TIMER_ONCE` and positive for `FSM_TIMER_PERIODICAL`. All other
+combinations are invalid. If a periodic interval converts to zero,
+`add_timers()` rejects the entire group.
 
-The input array must remain unchanged until the call returns and must not
-overlap the output array. The kernel retains no pointers to either array
-after the call returns.
+On success the function returns `1`, creates all timers and writes handles in
+row order if `ids` is supplied. On failure it returns `0` and leaves timers
+and `ids` unchanged.
+The input array must remain unchanged until return and must not overlap
+the output array. The kernel retains no pointers to either array.
 
 ## KAOS-SRS-006 — Port and Configuration
 
@@ -243,7 +247,7 @@ sizes, clock configuration, failure handling, and validation on the target
 platform.
 
 Output pointers passed to the public API must point to an object of the
-required type and size. The optional `ids` array in `add_periodical_timers()`
+required type and size. The optional `ids` array in `add_timers()`
 may be `NULL`. Functions returning `fsm_status_t` report `FSM_STATUS_NULL_ARGUMENT`
 when a required output pointer is `NULL`. Compiler annotations provide early diagnostics
 alongside the runtime check.

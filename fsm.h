@@ -134,14 +134,22 @@ typedef struct
 } fsm_profile_system_t;
 #endif
 
-/* One periodic timer. Both durations are in logical ticks. */
+/* Keep the requested kind even when duration conversion returns zero. */
+typedef enum
+{
+    FSM_TIMER_KIND_INVALID = 0,
+    FSM_TIMER_ONCE,
+    FSM_TIMER_PERIODICAL
+} fsm_timer_kind_t;
+
 typedef struct
 {
+    fsm_id_t fsm;
+    fsm_timer_kind_t kind;
     fsm_duration_t delay;
     fsm_duration_t period;
-    fsm_id_t fsm;
     fsm_events_t events;
-} fsm_periodical_timer_t;
+} fsm_timer_spec_t;
 
 /* A timer ID contains its slot and a non-zero 48-bit reuse generation. */
 #ifdef __cplusplus
@@ -294,15 +302,28 @@ fsm_status_t append_event(fsm_id_t fsm, fsm_event_t event);
 fsm_status_t remove_event(fsm_id_t fsm, fsm_event_t event);
 fsm_status_t remove_events(fsm_id_t fsm);
 
-/* Timer API. All delays and periods must be positive. */
+/* Group rows use logical ticks. Only a one-shot row has a zero period. */
+static inline fsm_timer_spec_t fsm_timer_once(fsm_id_t fsm, fsm_duration_t delay, fsm_events_t events)
+{
+    const fsm_timer_spec_t row = {fsm, FSM_TIMER_ONCE, delay, {0U}, events};
+    return row;
+}
+
+static inline fsm_timer_spec_t fsm_timer_periodical(fsm_id_t fsm, fsm_duration_t delay, fsm_duration_t period, fsm_events_t events)
+{
+    const fsm_timer_spec_t row = {fsm, FSM_TIMER_PERIODICAL, delay, period, events};
+    return row;
+}
+
+/* Timer API. All initial delays and periodic intervals must be positive. */
 fsm_timer_id_t add_timer(fsm_id_t fsm, fsm_duration_t delay, fsm_events_t events);
 fsm_timer_id_t add_periodical_timer(fsm_id_t fsm, fsm_duration_t period, fsm_events_t events);
 /* First expiry after delay from this call, then every period from that deadline. */
 fsm_timer_id_t add_periodical_timer_after(fsm_id_t fsm, fsm_duration_t delay, fsm_duration_t period, fsm_events_t events);
-/* One clock sample for all first delays. Returns 1 on success, 0 on failure.
+/* One clock sample for all one-shot and periodic timers. Returns 1 on success, 0 on failure.
  * ids may be NULL or a separate array of count handles in row order.
  * On failure no timers are created and ids is unchanged. */
-uint32_t add_periodical_timers(const fsm_periodical_timer_t *rows, uint32_t count, fsm_timer_id_t *ids);
+uint32_t add_timers(const fsm_timer_spec_t *rows, uint32_t count, fsm_timer_id_t *ids);
 fsm_timer_result_t remove_timer(fsm_timer_id_t timer_id);
 void remove_timers(fsm_id_t fsm);
 

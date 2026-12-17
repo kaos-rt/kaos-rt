@@ -3,8 +3,8 @@
 ## December 2026
 
 - **Timers.** `add_periodical_timer_after()` sets the initial delay independently
-  of the period. `add_periodical_timers()` measures each timer’s delay from
-  the same instant and starts either the whole group or none of it.
+  of the period. `add_timers()` starts one-shot and periodic timers together
+  from a single clock reading. If any row fails, no timers are created.
 - **Timer overhead.** The dispatcher skips full scans between scheduled checks.
   Static RAM usage increases by 8 bytes for 1–32 slots and 4 bytes per additional
   block of up to 32 slots.

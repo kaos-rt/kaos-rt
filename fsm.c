@@ -594,7 +594,7 @@ static uint32_t has_free_timer_slots(uint32_t count)
     return (uint32_t)(found == count);
 }
 
-uint32_t add_periodical_timers(const fsm_periodical_timer_t *rows, uint32_t count, fsm_timer_id_t *ids)
+uint32_t add_timers(const fsm_timer_spec_t *rows, uint32_t count, fsm_timer_id_t *ids)
 {
     if ((rows == NULL) || (count == 0U) || (count > FSM_TIMER_COUNT))
     {
@@ -604,8 +604,9 @@ uint32_t add_periodical_timers(const fsm_periodical_timer_t *rows, uint32_t coun
     uint32_t longest_delay = 0U;
     for (uint32_t i = 0U; i < count; ++i)
     {
-        const fsm_periodical_timer_t *row = &rows[i];
-        if ((row->period.ticks == 0U) || (valid_timer_args(row->fsm, row->delay, row->events) == 0U))
+        const fsm_timer_spec_t *row = &rows[i];
+        const fsm_timer_kind_t expected_kind = (row->period.ticks == 0U) ? FSM_TIMER_ONCE : FSM_TIMER_PERIODICAL;
+        if ((row->kind != expected_kind) || (valid_timer_args(row->fsm, row->delay, row->events) == 0U))
         {
             return 0U;
         }
@@ -634,7 +635,7 @@ uint32_t add_periodical_timers(const fsm_periodical_timer_t *rows, uint32_t coun
      * a reusable slot, even if an IRQ posts an event during allocation. */
     for (uint32_t i = 0U; i < count; ++i)
     {
-        const fsm_periodical_timer_t *row = &rows[i];
+        const fsm_timer_spec_t *row = &rows[i];
         const fsm_timer_id_t id = allocate_timer(row->fsm, row->period, row->events, elapsed + row->delay.ticks);
         if (ids != NULL)
         {
